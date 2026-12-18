@@ -1,0 +1,129 @@
+@import "tailwindcss";
+
+:root {
+  --cm-bg: #f4f6f8;
+  --cm-surface: #ffffff;
+  --cm-surface-2: #edf1f5;
+  --cm-border: #d4dce6;
+  --cm-ink: #0f172a;
+  --cm-muted: #475569;
+  --cm-accent: #0f766e;
+  --cm-accent-soft: #e6f4f2;
+  --cm-accent-ink: #ffffff;
+  --cm-ok: #15803d;
+  --cm-ok-soft: #eaf6ee;
+  --cm-warn: #a16207;
+  --cm-warn-soft: #fef7e6;
+  --cm-err: #b91c1c;
+  --cm-err-soft: #fdecec;
+}
+
+[data-theme="dark"] {
+  --cm-bg: #0b0f17;
+  --cm-surface: #121823;
+  --cm-surface-2: #192231;
+  --cm-border: #283448;
+  --cm-ink: #f1f5f9;
+  --cm-muted: #94a3b8;
+  --cm-accent: #14b8a6;
+  --cm-accent-soft: #112e2c;
+  --cm-accent-ink: #041d1a;
+  --cm-ok: #4ade80;
+  --cm-ok-soft: #0f291c;
+  --cm-warn: #facc15;
+  --cm-warn-soft: #2b230b;
+  --cm-err: #f87171;
+  --cm-err-soft: #311216;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--cm-bg);
+  color: var(--cm-ink);
+  font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+.tabular-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.hash-code {
+  font-family: Consolas, Menlo, "Courier New", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-panel {
+  background-color: var(--cm-surface);
+  border: 1px solid var(--cm-border);
+  border-radius: 6px;
+}
+
+.cm-subpanel {
+  background-color: var(--cm-surface-2);
+  border: 1px solid var(--cm-border);
+  border-radius: 4px;
+}
+
+.cm-thead-row {
+  border-bottom: 1px solid var(--cm-border);
+  color: var(--cm-muted);
+}
+
+.cm-btn-primary {
+  background-color: var(--cm-accent);
+  color: var(--cm-accent-ink);
+  border: 1px solid var(--cm-accent);
+  border-radius: 4px;
+  min-height: 44px;
+  transition: opacity 140ms ease;
+}
+
+.cm-btn-primary:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.cm-btn-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cm-btn-ghost {
+  background-color: var(--cm-surface);
+  color: var(--cm-ink);
+  border: 1px solid var(--cm-border);
+  border-radius: 4px;
+  min-height: 44px;
+  transition: opacity 120ms ease;
+}
+
+.cm-btn-ghost:hover:not(:disabled) {
+  background-color: var(--cm-surface-2);
+}
+
+.cm-btn-ghost:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cm-input {
+  background-color: var(--cm-surface);
+  color: var(--cm-ink);
+  border: 1px solid var(--cm-border);
+  border-radius: 4px;
+  min-height: 44px;
+}
+
+.cm-input:focus {
+  outline: 2px solid var(--cm-accent);
+  outline-offset: 1px;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}

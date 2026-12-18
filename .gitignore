@@ -1,0 +1,16 @@
+node_modules/
+dist/
+artifacts/
+cache/
+typechain-types/
+coverage/
+playwright-report/
+test-results/
+.eslintcache
+.env
+.env.*
+!.env.example
+*keypair*.json
+*.pem
+*.log
+*.tsbuildinfo

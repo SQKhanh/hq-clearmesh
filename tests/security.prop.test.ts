@@ -1,0 +1,96 @@
+import { describe, expect, it } from "vitest";
+import * as fc from "fast-check";
+import {
+  buildCertificateCsv,
+  buildCertificateJson,
+  buildCertificateMarkdown,
+  escapeMarkdownCell,
+  parseCertificateJsonSafe,
+  sanitizeCsvCell,
+} from "../src/domain/exportAudit";
+import { isBufferZeroed, zeroizeUint8Array } from "../src/adapters/storageAdapter";
+import type { AuditCertificate } from "../src/domain/types";
+
+describe("ClearMesh Security & Export Property Tests (IMP-8..11, HB-2, HB-6)", () => {
+  it("IMP-8 & HB-2: CSV formula injection (including leading whitespace/tab/BOM) neutralized", async () => {
+    await fc.assert(
+      fc.property(
+        fc.constantFrom("", " ", "  ", "\u000b", "\ufeff"),
+        fc.constantFrom("=", "+", "-", "@", "\t", "\r"),
+        fc.string({ minLength: 1, maxLength: 40 }),
+        (prefix, trigger, body) => {
+          const payload = `${prefix}${trigger}${body}`;
+          const cell = sanitizeCsvCell(payload);
+          expect(cell.startsWith("\"'")).toBe(true);
+          expect(cell.endsWith("\"")).toBe(true);
+        },
+      ),
+      { numRuns: 500 },
+    );
+  });
+
+  it("IMP-9 & HB-6: Markdown escapes HTML/delimiters & JSON guards prototype pollution", async () => {
+    await fc.assert(
+      fc.property(fc.string({ minLength: 1, maxLength: 60 }), (unsafeText) => {
+        const injected = `<script>${unsafeText}|[]\`</script>`;
+        const escaped = escapeMarkdownCell(injected);
+        expect(escaped).not.toContain("<");
+        expect(escaped).not.toContain(">");
+      }),
+      { numRuns: 500 },
+    );
+
+    const maliciousJson =
+      "{\"protocol\":\"ClearMesh\",\"entities\":[],\"__proto__\":{\"polluted\":true}}";
+    expect(() => parseCertificateJsonSafe(maliciousJson)).toThrow(/Forbidden key/);
+  });
+
+  it("IMP-11: RAM buffer zeroization overwrites 100% of bytes to 0", async () => {
+    await fc.assert(
+      fc.property(fc.uint8Array({ minLength: 1, maxLength: 128 }), (buf) => {
+        const copy = new Uint8Array(buf);
+        zeroizeUint8Array(copy);
+        expect(isBufferZeroed(copy)).toBe(true);
+      }),
+      { numRuns: 500 },
+    );
+  });
+
+  it("certificate builders produce valid CSV/Markdown/JSON with injection guards", () => {
+    const cert: AuditCertificate = {
+      protocol: "ClearMesh",
+      network: "BSC Testnet (Chain ID 97)",
+      cycleId: 7,
+      cycleStatus: "SETTLED",
+      clearinghouseAddress: "0x7F3a4C90E81c5B2e4A10F3d92A6190B8C304E112",
+      confidentialTokenAddress: "0xbD875FBC6048461f703691793049Da082CeF9e78",
+      registryAddress: "0x84c5B9669b1BA109D31096c64AFEF1473Ac4Db43",
+      participantCount: 2,
+      encryptedEdgeCount: 2,
+      grossVolumeUsdt: "100.00",
+      netLiquidityUsdt: "10.00",
+      conservationResidualUsdt: "0.00",
+      capitalEfficiencyMultiplier: "10.00",
+      totalPerTxHcu: 135128,
+      aclViolations: 0,
+      publicLeakCount: 0,
+      generatedAtIso: "2026-12-18T00:00:00.000Z",
+      entities: [
+        {
+          label: "=HYPERLINK(\"http://evil\",\"Desk A\")",
+          address: "0x11111111111111111111111111111111111111A1",
+          role: "DEBTOR",
+          netAmountUsdt: "10.00",
+          settled: true,
+        },
+      ],
+    };
+
+    const csv = buildCertificateCsv(cert);
+    expect(csv).toContain("\"'=HYPERLINK");
+    const md = buildCertificateMarkdown(cert);
+    expect(md).toContain("# ClearMesh Clearing Certificate");
+    const json = buildCertificateJson(cert);
+    expect(parseCertificateJsonSafe(json).cycleId).toBe(7);
+  });
+});

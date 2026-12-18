@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: BSD-3-Clause-Clear
+pragma solidity ^0.8.27;
+
+import {ebool, euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
+import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
+
+/**
+ * @title IClearMeshClearinghouse
+ * @notice Types, events, errors, and external interface for ClearMesh multilateral clearing.
+ */
+interface IClearMeshClearinghouse {
+    enum CycleState {
+        OPEN,
+        CLOSED,
+        SETTLED
+    }
+
+    struct Cycle {
+        address coordinator;
+        IERC7984 cToken;
+        uint48 submissionDeadline;
+        CycleState state;
+        ebool solventAuditHandle;
+        address[] participants;
+    }
+
+    struct EdgeCommitment {
+        address debtor;
+        address creditor;
+        bytes32 handle;
+    }
+
+    struct NetPosition {
+        euint64 netAmount;
+        ebool isCreditor;
+        euint64 remainingDeficit;
+        euint64 remainingSurplus;
+        bool initialized;
+    }
+
+    event CycleCreated(
+        uint256 indexed cycleId,
+        address indexed coordinator,
+        address indexed cToken,
+        uint256 participantCount,
+        uint48 submissionDeadline
+    );
+    event EncryptedPayableSubmitted(
+        uint256 indexed cycleId,
+        address indexed debtor,
+        address indexed creditor,
+        bytes32 edgeHandle,
+        uint256 edgeIndex
+    );
+    event CycleClosed(uint256 indexed cycleId, uint256 participantCount);
+    event NetDeficitSettled(uint256 indexed cycleId, address indexed participant);
+    event NetSurplusClaimed(uint256 indexed cycleId, address indexed participant);
+    event CycleSolventAuditRequested(uint256 indexed cycleId, bytes32 auditHandle);
+    event CycleSettled(uint256 indexed cycleId);
+
+    error CycleNotFound(uint256 cycleId);
+    error InvalidParticipantCount(uint256 count);
+    error InvalidParticipantAddress(address participant);
+    error DuplicateParticipant(address participant);
+    error InvalidTokenAddress(address cToken);
+    error InvalidDeadline(uint48 deadline);
+    error WrongCycleState(CycleState current, CycleState expected);
+    error SubmissionDeadlinePassed(uint48 deadline, uint256 currentTime);
+    error UnauthorizedClose(address caller);
+    error NotParticipant(address account);
+    error SelfObligationNotAllowed(address account);
+    error OperatorExpiredOrNotApproved(address account, address clearinghouse);
+    error CycleNotSolvent();
+    error SenderNotAllowed();
+
+    function createCycle(
+        address[] calldata participants,
+        address cToken,
+        uint48 submissionDeadline
+    ) external returns (uint256 cycleId);
+
+    function submitEncryptedPayable(
+        uint256 cycleId,
+        address creditor,
+        externalEuint64 encryptedAmount,
+        bytes calldata inputProof
+    ) external;
+
+    function submitApprovedPayable(
+        uint256 cycleId,
+        address creditor,
+        euint64 encryptedAmount
+    ) external;
+
+    function closeCycle(uint256 cycleId) external;
+
+    function settleNetDeficit(uint256 cycleId) external;
+
+    function claimNetSurplus(uint256 cycleId) external;
+}
