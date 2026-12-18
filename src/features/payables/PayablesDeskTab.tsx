@@ -6,11 +6,13 @@ import type { ClearingWorkspaceState } from "../../services/clearingSession";
 
 interface PayablesDeskTabProps {
   readonly workspace: ClearingWorkspaceState;
+  readonly isEncrypting: boolean;
   readonly onSubmitPayable: (creditorId: string, amount6: bigint) => void;
 }
 
 export default function PayablesDeskTab({
   workspace,
+  isEncrypting,
   onSubmitPayable,
 }: PayablesDeskTabProps) {
   const counterparties = workspace.desks.filter((d) => d.id !== workspace.activeDeskId);
@@ -46,6 +48,8 @@ export default function PayablesDeskTab({
     }
   };
 
+  const latestEdge = workspace.commitments[workspace.commitments.length - 1];
+
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -54,7 +58,8 @@ export default function PayablesDeskTab({
             <h2 className="text-xl font-semibold">Submit Encrypted Payable</h2>
             <p className="cm-muted mt-1 text-sm">
               Debtor <span className="font-medium">{activeDesk.label}</span> encrypts an{" "}
-              <span className="hash-code">externalEuint64</span> obligation in O(1) HCU.
+              <span className="hash-code">externalEuint64</span> obligation in O(1) HCU via{" "}
+              <span className="hash-code">@zama-fhe/sdk</span>.
             </p>
           </div>
 
@@ -89,12 +94,16 @@ export default function PayablesDeskTab({
 
           <button
             type="button"
-            disabled={workspace.cycleStatus !== "OPEN"}
+            disabled={workspace.cycleStatus !== "OPEN" || isEncrypting}
             onClick={handleSubmit}
             className="cm-btn-primary inline-flex w-full items-center justify-center gap-2 px-4 text-sm font-medium"
           >
             <Send className="h-4 w-4" />
-            <span>Encrypt &amp; Submit externalEuint64 Payable</span>
+            <span>
+              {isEncrypting
+                ? "Encrypting via @zama-fhe/sdk Worker..."
+                : "Encrypt & Submit externalEuint64 Payable"}
+            </span>
           </button>
 
           <div className="cm-subpanel space-y-3 p-4">
@@ -172,7 +181,7 @@ export default function PayablesDeskTab({
                   <th className="py-2 pr-3 font-medium">Debtor</th>
                   <th className="py-2 pr-3 font-medium">Creditor</th>
                   <th className="py-2 pr-3 font-medium">Ciphertext Handle (euint64)</th>
-                  <th className="py-2 pr-3 font-medium">Amount Visibility</th>
+                  <th className="py-2 pr-3 font-medium">Proof Provenance</th>
                   <th className="py-2 text-right font-medium">HCU</th>
                 </tr>
               </thead>
@@ -185,7 +194,18 @@ export default function PayablesDeskTab({
                     <td className="hash-code py-2.5 pr-3">
                       {edge.ciphertextHandle.slice(0, 12)}...{edge.ciphertextHandle.slice(-6)}
                     </td>
-                    <td className="cm-muted py-2.5 pr-3">SEALED (0x ciphertext)</td>
+                    <td className="py-2.5 pr-3 tabular-num">
+                      <div className="font-medium">
+                        {edge.proofSource === "Live @zama-fhe/sdk TFHE Worker"
+                          ? "Live TFHE Worker"
+                          : edge.proofSource === "Cycle Preset Ciphertext"
+                            ? "SEALED (Preset)"
+                            : "Local Fallback"}
+                      </div>
+                      <div className="cm-muted">
+                        {edge.inputProofBytes}B proof · {edge.encryptionMs}ms
+                      </div>
+                    </td>
                     <td className="py-2.5 text-right tabular-num">
                       {edge.hcuCost.toLocaleString("en-US")}
                     </td>
@@ -194,6 +214,20 @@ export default function PayablesDeskTab({
               </tbody>
             </table>
           </div>
+
+          {latestEdge && (
+            <div className="cm-subpanel space-y-1 p-3 text-xs" data-testid="latest-edge-proof-box">
+              <div className="flex flex-wrap items-center justify-between gap-2 font-medium">
+                <span>Latest Proof Source: {latestEdge.proofSource}</span>
+                <span className="tabular-num">
+                  inputProof: {latestEdge.inputProofBytes} bytes · {latestEdge.encryptionMs}ms
+                </span>
+              </div>
+              <div className="cm-muted hash-code truncate">
+                Calldata submitEncryptedPayable: {latestEdge.calldataPreview.slice(0, 66)}...
+              </div>
+            </div>
+          )}
         </section>
       </div>
     </div>

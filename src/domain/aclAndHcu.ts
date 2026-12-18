@@ -81,6 +81,32 @@ export function verifyAclAndHcuNaive(
 export function verifyAclAndHcuFast(
   handles: readonly AclHandleEntry[],
 ): AclAuditSummary {
+  const canUseIndexed32 = handles.every(
+    (h) =>
+      Number.isInteger(h.ownerIndex) &&
+      h.ownerIndex >= 0 &&
+      h.ownerIndex < 32 &&
+      (typeof h.aclBitmask === "bigint"
+        ? h.aclBitmask >= 0n && h.aclBitmask <= 0xffff_ffffn
+        : h.aclBitmask >= 0 && h.aclBitmask <= 0xffff_ffff),
+  );
+
+  if (canUseIndexed32) {
+    const len = handles.length;
+    const ownerIndices = new Uint8Array(len);
+    const aclMasks = new Uint32Array(len);
+    const publicFlags = new Uint8Array(len);
+    const hcuCosts = new Uint32Array(len);
+    for (let i = 0; i < len; i++) {
+      const h = handles[i]!;
+      ownerIndices[i] = h.ownerIndex;
+      aclMasks[i] = Number(h.aclBitmask) >>> 0;
+      publicFlags[i] = h.isPubliclyDecryptable ? 1 : 0;
+      hcuCosts[i] = h.hcuCost >>> 0;
+    }
+    return verifyIndexedAclKernel(ownerIndices, aclMasks, publicFlags, hcuCosts);
+  }
+
   let isolatedCount = 0;
   let violationCount = 0;
   let publicLeakCount = 0;

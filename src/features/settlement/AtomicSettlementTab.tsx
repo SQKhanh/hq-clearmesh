@@ -4,17 +4,19 @@ import {
   BSC_TESTNET_WRAPPERS_REGISTRY,
   bscScanAddressUrl,
 } from "../../adapters/clearinghouseAbi";
+import { buildSettlementDeskViews } from "../../domain/confidentialView";
 import { formatMicroUsdt } from "../../domain/bigintMath";
 import {
   buildCertificateCsv,
   buildCertificateJson,
   buildCertificateMarkdown,
 } from "../../domain/exportAudit";
-import type { AuditCertificate } from "../../domain/types";
+import type { AuditCertificate, BscChainSnapshot } from "../../domain/types";
 import type { ClearingWorkspaceState } from "../../services/clearingSession";
 
 interface AtomicSettlementTabProps {
   readonly workspace: ClearingWorkspaceState;
+  readonly chainSnapshot: BscChainSnapshot;
   readonly onSettleActiveDesk: () => void;
   readonly onSettleEntireCycle: () => void;
   readonly onResetCycle: () => void;
@@ -35,6 +37,7 @@ function downloadTextFile(filename: string, content: string, mime: string): void
 
 export default function AtomicSettlementTab({
   workspace,
+  chainSnapshot,
   onSettleActiveDesk,
   onSettleEntireCycle,
   onResetCycle,
@@ -42,6 +45,20 @@ export default function AtomicSettlementTab({
 }: AtomicSettlementTabProps) {
   const activeDesk = workspace.desks.find((d) => d.id === workspace.activeDeskId)!;
   const activePos = workspace.netPositions.find((p) => p.address === activeDesk.address)!;
+  const activeRevealed = workspace.decryptedPositionDeskIds.has(activeDesk.id);
+  const deskViews = buildSettlementDeskViews(
+    workspace.desks,
+    workspace.netPositions,
+    workspace.decryptedPositionDeskIds,
+  );
+  const escrowGuardLabel =
+    workspace.cycleStatus === "SETTLED"
+      ? "Settled — Escrow Released"
+      : workspace.cycleStatus === "CANCELLED"
+        ? "Cancelled — Refund Open"
+        : workspace.cycleStatus === "OPEN"
+          ? "Armed at Close (1h)"
+          : "1h Deadline Active";
 
   return (
     <div className="space-y-5">
@@ -61,7 +78,11 @@ export default function AtomicSettlementTab({
                 onClick={onSettleActiveDesk}
                 className="cm-btn-ghost px-3 text-xs font-medium"
               >
-                {activePos.isCreditor ? "claimNetSurplus (Active)" : "settleNetDeficit (Active)"}
+                {!activeRevealed
+                  ? "Settle / Claim (Active)"
+                  : activePos.isCreditor
+                    ? "claimNetSurplus (Active)"
+                    : "settleNetDeficit (Active)"}
               </button>
               <button
                 type="button"
@@ -85,19 +106,22 @@ export default function AtomicSettlementTab({
                 </tr>
               </thead>
               <tbody>
-                {workspace.netPositions.map((pos) => (
-                  <tr key={pos.address} className="cm-border border-b">
-                    <td className="py-2.5 pr-3 font-medium">{pos.label}</td>
+                {deskViews.map((row) => (
+                  <tr key={row.address} className="cm-border border-b">
+                    <td className="py-2.5 pr-3 font-medium">{row.label}</td>
                     <td className="py-2.5 pr-3">
-                      {pos.netAmount6 === 0n ? "FLAT" : pos.isCreditor ? "CREDITOR" : "DEBTOR"}
+                      <span className={row.revealed ? "" : "cm-muted hash-code"}>
+                        {row.roleLabel}
+                      </span>
                     </td>
                     <td className="py-2.5 pr-3 text-right tabular-num">
-                      {pos.isCreditor ? "+" : "-"}
-                      {formatMicroUsdt(pos.netAmount6)} cUSDT
+                      <span className={row.revealed ? "" : "cm-muted hash-code"}>
+                        {row.transferDisplay}
+                      </span>
                     </td>
                     <td className="py-2.5 text-right font-medium">
-                      <span className={pos.settled ? "cm-ok" : "cm-muted"}>
-                        {pos.settled ? "SETTLED" : "PENDING"}
+                      <span className={row.settled ? "cm-ok" : "cm-muted"}>
+                        {row.settled ? "SETTLED" : "PENDING"}
                       </span>
                     </td>
                   </tr>
@@ -204,18 +228,22 @@ export default function AtomicSettlementTab({
             </div>
             <div className="flex justify-between">
               <span className="cm-muted">Settlement Escrow Guard</span>
-              <span className="font-semibold">
-                {workspace.cycleStatus === "CANCELLED"
-                  ? "CANCELLED · Refunded"
-                  : workspace.settlementDeadlineSec
-                    ? "1h Deadline Active"
-                    : "Locked at Close (1h)"}
+              <span className={workspace.cycleStatus === "SETTLED" ? "cm-ok font-semibold" : "font-semibold"}>
+                {escrowGuardLabel}
               </span>
             </div>
           </div>
 
           <div className="cm-subpanel space-y-1 p-4 text-xs">
             <div className="font-semibold">BscScan Testnet (Chain ID 97) Verification</div>
+            <div className="flex items-center justify-between gap-2 py-1">
+              <span className="cm-muted">Clearinghouse Contract</span>
+              <span className="font-medium">
+                {chainSnapshot.customClearinghouse?.address
+                  ? `${chainSnapshot.customClearinghouse.address.slice(0, 8)}...`
+                  : "Local Hardhat (deploy script)"}
+              </span>
+            </div>
             <div className="flex items-center justify-between gap-2">
               <span className="cm-muted">cUSDCMock (ERC-7984)</span>
               <a

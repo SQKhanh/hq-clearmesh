@@ -23,6 +23,7 @@ export interface ZamaSdkSessionHandle {
     readonly externalHandle: `0x${string}`;
     readonly inputProof: `0x${string}`;
   }>;
+  readonly requestEip712Permit?: (contractAddress: `0x${string}`) => Promise<`0x${string}`>;
   readonly dispose: () => void;
 }
 
@@ -61,6 +62,22 @@ export async function createZamaBscSession(
   let connectedAccount: `0x${string}` | null = null;
   let sdkInstance: InstanceType<typeof sdkMod.ZamaSDK>;
   let mode: "readonly-viem" | "wallet-eip1193" = "readonly-viem";
+  let requestEip712Permit: ((contractAddress: `0x${string}`) => Promise<`0x${string}`>) | undefined;
+
+  const createReadonlySdk = () => {
+    const config = sdkMod.createConfig({
+      chains: [chain],
+      provider: new viemMod.ViemProvider({ publicClient }),
+      storage: sdkMod.memoryStorage,
+      permitStorage: sdkMod.memoryStorage,
+      relayers: {
+        [chain.id]: webMod.web({
+          offloadEncrypt: "auto",
+        }),
+      },
+    });
+    return new sdkMod.ZamaSDK(config);
+  };
 
   if (requestWallet && ethProvider) {
     const accounts = (await ethProvider.request({
@@ -68,8 +85,9 @@ export async function createZamaBscSession(
     })) as `0x${string}`[];
     connectedAccount = accounts[0] ?? null;
     if (connectedAccount) {
+      const accountAddr = connectedAccount;
       const walletClient = createWalletClient({
-        account: connectedAccount,
+        account: accountAddr,
         chain: viemBscTestnet,
         transport: custom(ethProvider),
       });
@@ -88,33 +106,33 @@ export async function createZamaBscSession(
       });
       sdkInstance = new sdkMod.ZamaSDK(config);
       mode = "wallet-eip1193";
+      requestEip712Permit = async (contractAddress: `0x${string}`) =>
+        walletClient.signTypedData({
+          account: accountAddr,
+          domain: {
+            name: "Authorization token",
+            version: "1",
+            chainId: chain.id,
+            verifyingContract: contractAddress,
+          },
+          types: {
+            Reencrypt: [
+              {
+                name: "publicKey",
+                type: "bytes32",
+              },
+            ],
+          },
+          primaryType: "Reencrypt",
+          message: {
+            publicKey: "0x0000000000000000000000000000000000000000000000000000000000000000",
+          },
+        });
     } else {
-      const config = sdkMod.createConfig({
-        chains: [chain],
-        provider: new viemMod.ViemProvider({ publicClient }),
-        storage: sdkMod.memoryStorage,
-        permitStorage: sdkMod.memoryStorage,
-        relayers: {
-          [chain.id]: webMod.web({
-            offloadEncrypt: "auto",
-          }),
-        },
-      });
-      sdkInstance = new sdkMod.ZamaSDK(config);
+      sdkInstance = createReadonlySdk();
     }
   } else {
-    const config = sdkMod.createConfig({
-      chains: [chain],
-      provider: new viemMod.ViemProvider({ publicClient }),
-      storage: sdkMod.memoryStorage,
-      permitStorage: sdkMod.memoryStorage,
-      relayers: {
-        [chain.id]: webMod.web({
-          offloadEncrypt: "auto",
-        }),
-      },
-    });
-    sdkInstance = new sdkMod.ZamaSDK(config);
+    sdkInstance = createReadonlySdk();
   }
 
   return {
@@ -126,6 +144,7 @@ export async function createZamaBscSession(
       connectedAccount,
       error: null,
     },
+    ...(requestEip712Permit ? { requestEip712Permit } : {}),
     async encryptUint64(value, contractAddress, userAddress, signal) {
       const result = await sdkInstance.encrypt(
         {

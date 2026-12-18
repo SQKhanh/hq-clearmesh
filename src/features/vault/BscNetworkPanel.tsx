@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { CheckCircle2, ExternalLink, RefreshCw, ShieldCheck } from "lucide-react";
 import { bscScanAddressUrl } from "../../adapters/clearinghouseAbi";
 import type { ZamaSdkRuntimeStatus } from "../../adapters/zamaSdkClient";
@@ -9,6 +10,7 @@ interface BscNetworkPanelProps {
   readonly isProbingRpc: boolean;
   readonly isBootingSdk: boolean;
   readonly onProbeRpc: () => void;
+  readonly onProbeCustomContract: (address: string) => void;
   readonly onInitSdk: (requestWallet: boolean) => void;
 }
 
@@ -18,8 +20,15 @@ export function BscNetworkPanel({
   isProbingRpc,
   isBootingSdk,
   onProbeRpc,
+  onProbeCustomContract,
   onInitSdk,
 }: BscNetworkPanelProps) {
+  const [contractInput, setContractInput] = useState(
+    chainSnapshot.customClearinghouse?.address ?? "",
+  );
+  const pairCount = chainSnapshot.registry.pairCount;
+  const pairLabel =
+    pairCount === null ? "—" : `${pairCount} ${pairCount === 1 ? "pair" : "pairs"}`;
   return (
     <section className="cm-panel space-y-4 p-5 lg:col-span-5">
       <div className="flex items-center justify-between gap-2">
@@ -93,9 +102,42 @@ export function BscNetworkPanel({
         <div className="flex items-center justify-between gap-2 py-1">
           <span className="cm-muted">Registry Pairs / Code</span>
           <span className="tabular-num font-medium">
-            {chainSnapshot.registry.deployed ? "Verified" : "Pending"} (
-            {chainSnapshot.registry.pairCount ?? "—"} pairs)
+            {chainSnapshot.registry.deployed ? "Verified" : "Pending"} ({pairLabel})
           </span>
+        </div>
+        <div className="cm-border space-y-1.5 border-t pt-2">
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <span className="cm-muted">ClearMesh Contract Target</span>
+            <span
+              className={`${
+                chainSnapshot.customClearinghouse?.deployed ? "cm-ok" : "cm-muted"
+              } font-medium`}
+            >
+              {chainSnapshot.customClearinghouse?.deployed ? "Bytecode Verified" : "Local Hardhat"}
+            </span>
+          </div>
+          <p className="cm-muted text-xs">
+            {chainSnapshot.customClearinghouse?.statusLabel ??
+              "Local Hardhat FHEVM Contract (scripts/deploy-bsc-testnet.cjs)"}
+          </p>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={contractInput}
+              onChange={(e) => setContractInput(e.target.value)}
+              placeholder="Optional BSC 97 Clearinghouse 0x..."
+              aria-label="Custom BSC Testnet 97 Clearinghouse address"
+              className="cm-input hash-code min-w-0 flex-1 px-2.5 text-xs"
+            />
+            <button
+              type="button"
+              disabled={isProbingRpc}
+              onClick={() => onProbeCustomContract(contractInput)}
+              className="cm-btn-ghost shrink-0 px-3 text-xs font-medium"
+            >
+              Probe Code
+            </button>
+          </div>
         </div>
       </div>
 

@@ -9,10 +9,11 @@ import {
 import type { AuditCertificate, RawPayableEdge } from "../domain/types";
 import { EphemeralCredentialVault } from "../adapters/storageAdapter";
 import {
-  DEFAULT_DESKS,
   INITIAL_EDGES,
   buildAuditCertificateFromState,
+  createInitialWorkspaceSeed,
   type ClearingWorkspaceState,
+  type PayableProofArtifact,
 } from "./clearingPresets";
 import {
   cancelExpiredCyclePositions,
@@ -26,27 +27,12 @@ export type { ClearingWorkspaceState };
 export class ClearingSessionController {
   private vault = new EphemeralCredentialVault();
   private settled = new Map<string, boolean>();
+  private proofArtifacts = new Map<number, PayableProofArtifact>();
   private state: ClearingWorkspaceState;
 
   constructor() {
     const nowSec = Math.floor(Date.now() / 1000);
-    this.state = recomputeDerivedWorkspace(
-      {
-        cycleId: 1,
-        cycleStatus: "OPEN",
-        settlementDeadlineSec: null,
-        desks: DEFAULT_DESKS,
-        activeDeskId: "alpha",
-        operatorUntilSec: nowSec + 900,
-        vaultRevealed: false,
-        rawEdges: INITIAL_EDGES,
-        decryptedPositionDeskIds: new Set<string>(),
-        lastActionMessage: "Cycle #1 OPEN on BSC Testnet 97 clearing profile.",
-        ramMaterialActive: false,
-        zeroizeCount: 0,
-      },
-      this.settled,
-    );
+    this.state = recomputeDerivedWorkspace(createInitialWorkspaceSeed(nowSec), this.settled);
   }
 
   getState(): ClearingWorkspaceState {
@@ -62,33 +48,49 @@ export class ClearingSessionController {
     return this.state;
   }
 
-  wrapUnderlyingToCUsdt(amount18: bigint): ClearingWorkspaceState {
-    const quote = quoteWrap18To6(amount18);
-    if (quote.confidentialOutput6 <= 0n) {
-      throw new RangeError("Wrap amount below minimum 1 micro-cUSDT (10^12 wei)");
-    }
+  private applyDeskBalanceDelta(
+    delta18: bigint,
+    delta6: bigint,
+    message: string,
+  ): ClearingWorkspaceState {
     const desks = this.state.desks.map((desk) => {
       if (desk.id !== this.state.activeDeskId) {
         return desk;
       }
-      if (desk.underlyingBalance18 < quote.consumedUnderlying18) {
+      if (delta18 < 0n && desk.underlyingBalance18 < -delta18) {
         throw new RangeError("Insufficient BEP-20 USDT balance for wrap");
+      }
+      if (delta6 < 0n && desk.wrappedBalance6 < -delta6) {
+        throw new RangeError("Insufficient encrypted cUSDT balance for unwrap");
       }
       return {
         ...desk,
-        underlyingBalance18: desk.underlyingBalance18 - quote.consumedUnderlying18,
-        wrappedBalance6: desk.wrappedBalance6 + quote.confidentialOutput6,
+        underlyingBalance18: desk.underlyingBalance18 + delta18,
+        wrappedBalance6: desk.wrappedBalance6 + delta6,
       };
     });
     this.state = recomputeDerivedWorkspace(
       {
         ...this.state,
         desks,
-        lastActionMessage: `Wrapped ${formatMicroUsdt(quote.confidentialOutput6)} cUSDT (6 decimals).`,
+        lastActionMessage: message,
       },
       this.settled,
+      this.proofArtifacts,
     );
     return this.state;
+  }
+
+  wrapUnderlyingToCUsdt(amount18: bigint): ClearingWorkspaceState {
+    const quote = quoteWrap18To6(amount18);
+    if (quote.confidentialOutput6 <= 0n) {
+      throw new RangeError("Wrap amount below minimum 1 micro-cUSDT (10^12 wei)");
+    }
+    return this.applyDeskBalanceDelta(
+      -quote.consumedUnderlying18,
+      quote.confidentialOutput6,
+      `Wrapped ${formatMicroUsdt(quote.confidentialOutput6)} cUSDT (6 decimals).`,
+    );
   }
 
   unwrapCUsdtToUnderlying(amount6: bigint): ClearingWorkspaceState {
@@ -96,28 +98,11 @@ export class ClearingSessionController {
       throw new RangeError("Unwrap amount must be greater than 0");
     }
     const out18 = quoteUnwrap6To18(amount6);
-    const desks = this.state.desks.map((desk) => {
-      if (desk.id !== this.state.activeDeskId) {
-        return desk;
-      }
-      if (desk.wrappedBalance6 < amount6) {
-        throw new RangeError("Insufficient encrypted cUSDT balance for unwrap");
-      }
-      return {
-        ...desk,
-        wrappedBalance6: desk.wrappedBalance6 - amount6,
-        underlyingBalance18: desk.underlyingBalance18 + out18,
-      };
-    });
-    this.state = recomputeDerivedWorkspace(
-      {
-        ...this.state,
-        desks,
-        lastActionMessage: `Unwrapped ${formatMicroUsdt(amount6)} cUSDT back to BEP-20 USDT.`,
-      },
-      this.settled,
+    return this.applyDeskBalanceDelta(
+      out18,
+      -amount6,
+      `Unwrapped ${formatMicroUsdt(amount6)} cUSDT back to BEP-20 USDT.`,
     );
-    return this.state;
   }
 
   setOperatorTtl(ttlSeconds: number): ClearingWorkspaceState {
@@ -146,18 +131,24 @@ export class ClearingSessionController {
     return this.state;
   }
 
-  revealVaultBalance(): ClearingWorkspaceState {
+  revealVaultBalance(walletEip712Used: boolean = false): ClearingWorkspaceState {
     this.vault.provisionSessionMaterial();
     this.state = {
       ...this.state,
       vaultRevealed: true,
       ramMaterialActive: this.vault.hasActiveSessionMaterial(),
-      lastActionMessage: "EIP-712 userDecrypt succeeded in volatile RAM.",
+      lastActionMessage: walletEip712Used
+        ? "EIP-712 KMS userDecrypt succeeded in volatile RAM."
+        : "Local Session Decrypt in volatile RAM (Connect Wallet for Onchain KMS EIP-712).",
     };
     return this.state;
   }
 
-  submitPayable(creditorId: string, amount6: bigint): ClearingWorkspaceState {
+  submitPayable(
+    creditorId: string,
+    amount6: bigint,
+    proofArtifact?: PayableProofArtifact,
+  ): ClearingWorkspaceState {
     if (this.state.cycleStatus !== "OPEN") {
       throw new Error("WrongCycleState: Cycle must be OPEN to submit payables");
     }
@@ -169,6 +160,9 @@ export class ClearingSessionController {
     if (amount6 <= 0n) {
       throw new RangeError("Encrypted payable amount must be > 0");
     }
+    if (proofArtifact) {
+      this.proofArtifacts.set(this.state.rawEdges.length, proofArtifact);
+    }
     const nextEdges: RawPayableEdge[] = [
       ...this.state.rawEdges,
       {
@@ -178,13 +172,15 @@ export class ClearingSessionController {
       },
     ];
     const hcuTxt = HCU_SUBMIT_PAYABLE_BASE.toLocaleString("en-US");
+    const srcLabel = proofArtifact?.proofSource ?? "Local Deterministic Fallback";
     this.state = recomputeDerivedWorkspace(
       {
         ...this.state,
         rawEdges: nextEdges,
-        lastActionMessage: `Submitted O(1) payable (${hcuTxt} HCU) ${debtor.id} -> ${creditor.id}.`,
+        lastActionMessage: `Submitted O(1) payable (${hcuTxt} HCU, ${srcLabel}) ${debtor.id} -> ${creditor.id}.`,
       },
       this.settled,
+      this.proofArtifacts,
     );
     return this.state;
   }
@@ -201,11 +197,12 @@ export class ClearingSessionController {
         lastActionMessage: "Cycle closed: homomorphic FHE.ge + FHE.select netting computed.",
       },
       this.settled,
+      this.proofArtifacts,
     );
     return this.state;
   }
 
-  decryptActiveDeskNetPosition(): ClearingWorkspaceState {
+  decryptActiveDeskNetPosition(walletEip712Used: boolean = false): ClearingWorkspaceState {
     if (this.state.cycleStatus === "OPEN") {
       throw new Error("Close cycle first before decrypting netted positions");
     }
@@ -216,7 +213,9 @@ export class ClearingSessionController {
       ...this.state,
       decryptedPositionDeskIds: nextSet,
       ramMaterialActive: this.vault.hasActiveSessionMaterial(),
-      lastActionMessage: `User-decrypted private net position for ${this.state.activeDeskId} only.`,
+      lastActionMessage: walletEip712Used
+        ? `EIP-712 KMS userDecrypt succeeded for ${this.state.activeDeskId} only.`
+        : `Local Session Decrypt in volatile RAM for ${this.state.activeDeskId} only (Connect Wallet for EIP-712 KMS).`,
     };
     return this.state;
   }
@@ -261,6 +260,7 @@ export class ClearingSessionController {
 
   resetCycle(): ClearingWorkspaceState {
     this.settled = new Map<string, boolean>();
+    this.proofArtifacts = new Map<number, PayableProofArtifact>();
     const nextCycleId = this.state.cycleId + 1;
     this.state = recomputeDerivedWorkspace(
       {

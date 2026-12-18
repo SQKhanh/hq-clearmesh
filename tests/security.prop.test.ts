@@ -79,7 +79,7 @@ describe("ClearMesh Security & Export Property Tests (IMP-8..11, HB-2, HB-6, HB-
       network: "BSC Testnet (Chain ID 97)",
       cycleId: 7,
       cycleStatus: "SETTLED",
-      clearinghouseAddress: "0x7F3a4C90E81c5B2e4A10F3d92A6190B8C304E112",
+      clearinghouseAddress: "Local Hardhat FHEVM Contract",
       confidentialTokenAddress: "0xbD875FBC6048461f703691793049Da082CeF9e78",
       registryAddress: "0x84c5B9669b1BA109D31096c64AFEF1473Ac4Db43",
       participantCount: 2,
@@ -96,6 +96,7 @@ describe("ClearMesh Security & Export Property Tests (IMP-8..11, HB-2, HB-6, HB-
         {
           label: "=HYPERLINK(\"http://evil\",\"Desk A\")",
           address: "0x11111111111111111111111111111111111111A1",
+          netHandle: "0x1111111111111111111111111111111111111111111111111111111111111111",
           role: "DEBTOR",
           netAmountUsdt: "10.00",
           settled: true,

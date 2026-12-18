@@ -28,6 +28,11 @@ export interface RawPayableEdge {
   readonly amount6: bigint;
 }
 
+export type ProofSource =
+  | "Cycle Preset Ciphertext"
+  | "Live @zama-fhe/sdk TFHE Worker"
+  | "Local Deterministic Fallback (Zama Relayer unreachable)";
+
 export interface EncryptedPayableCommitment {
   readonly id: string;
   readonly index: number;
@@ -37,6 +42,10 @@ export interface EncryptedPayableCommitment {
   readonly creditorLabel: string;
   readonly ciphertextHandle: `0x${string}`;
   readonly inputProofPreview: `0x${string}`;
+  readonly inputProofBytes: number;
+  readonly encryptionMs: number;
+  readonly proofSource: ProofSource;
+  readonly calldataPreview: `0x${string}`;
   readonly hcuCost: number;
   readonly submittedAtIso: string;
 }
@@ -103,7 +112,7 @@ export interface AuditCertificate {
   readonly network: "BSC Testnet (Chain ID 97)";
   readonly cycleId: number;
   readonly cycleStatus: CycleStatus;
-  readonly clearinghouseAddress: `0x${string}`;
+  readonly clearinghouseAddress: string;
   readonly confidentialTokenAddress: `0x${string}`;
   readonly registryAddress: `0x${string}`;
   readonly participantCount: number;
@@ -119,7 +128,8 @@ export interface AuditCertificate {
   readonly entities: readonly {
     readonly label: string;
     readonly address: `0x${string}`;
-    readonly role: "CREDITOR" | "DEBTOR" | "FLAT";
+    readonly netHandle: `0x${string}`;
+    readonly role: "CREDITOR" | "DEBTOR" | "FLAT" | "ACL_SEALED";
     readonly netAmountUsdt: string;
     readonly settled: boolean;
   }[];
@@ -141,6 +151,11 @@ export interface BscChainSnapshot {
     readonly address: `0x${string}`;
     readonly deployed: boolean;
     readonly pairCount: number | null;
+  };
+  readonly customClearinghouse?: {
+    readonly address: `0x${string}` | null;
+    readonly deployed: boolean;
+    readonly statusLabel: string;
   };
   readonly zamaPreset: {
     readonly chainId: number;

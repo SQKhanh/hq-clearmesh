@@ -1,4 +1,5 @@
 import { KeyRound, Lock, ShieldCheck } from "lucide-react";
+import type { ZamaSdkRuntimeStatus } from "../../adapters/zamaSdkClient";
 import { formatMicroUsdt } from "../../domain/bigintMath";
 import type { ThemeMode } from "../../domain/types";
 import type { ClearingWorkspaceState } from "../../services/clearingSession";
@@ -6,6 +7,7 @@ import { CapitalEfficiencyCanvas } from "./CapitalEfficiencyCanvas";
 
 interface NettingPositionTabProps {
   readonly workspace: ClearingWorkspaceState;
+  readonly sdkStatus: ZamaSdkRuntimeStatus;
   readonly theme: ThemeMode;
   readonly onCloseCycle: () => void;
   readonly onDecryptActivePosition: () => void;
@@ -13,6 +15,7 @@ interface NettingPositionTabProps {
 
 export default function NettingPositionTab({
   workspace,
+  sdkStatus,
   theme,
   onCloseCycle,
   onDecryptActivePosition,
@@ -54,9 +57,20 @@ export default function NettingPositionTab({
                 className="cm-btn-ghost inline-flex items-center gap-1.5 px-3 text-xs font-medium"
               >
                 <KeyRound className="h-4 w-4" />
-                <span>{activeDecrypted ? "Decrypted in RAM" : "Decrypt My Net Position"}</span>
+                <span>
+                  {activeDecrypted
+                    ? "Decrypted in RAM"
+                    : sdkStatus.mode === "wallet-eip1193"
+                      ? "EIP-712 Decrypt Position"
+                      : "Decrypt My Net Position"}
+                </span>
               </button>
             </div>
+            {sdkStatus.mode !== "wallet-eip1193" && (
+              <p className="cm-muted text-xs">
+                Local Session Decrypt (Connect Wallet EIP-1193 for Onchain KMS EIP-712).
+              </p>
+            )}
 
             {workspace.cycleStatus === "OPEN" ? (
               <p className="cm-muted text-xs">
@@ -138,7 +152,9 @@ export default function NettingPositionTab({
           </div>
 
           <CapitalEfficiencyCanvas
+            desks={workspace.desks}
             positions={workspace.netPositions}
+            decryptedDeskIds={workspace.decryptedPositionDeskIds}
             grossVolume6={workspace.grossVolume6}
             netLiquidity6={workspace.netLiquidity6}
             multiplier={workspace.capitalEfficiencyRatio}
@@ -156,13 +172,18 @@ export default function NettingPositionTab({
               </span>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-center text-xs">
+            <div className="w-full">
+              <table className="w-full table-fixed border-collapse text-center text-[11px] sm:text-xs">
                 <thead>
                   <tr className="cm-thead-row">
-                    <th className="py-1.5 pr-2 text-left font-medium">Owner Handle \ Caller</th>
+                    <th className="w-[22%] py-1.5 pr-1 text-left font-medium whitespace-nowrap">
+                      Handle
+                    </th>
                     {workspace.desks.map((caller) => (
-                      <th key={caller.id} className="px-2 py-1.5 font-medium">
+                      <th
+                        key={caller.id}
+                        className="px-0.5 py-1.5 font-medium whitespace-nowrap sm:px-2"
+                      >
                         {caller.label.split(" ")[1]}
                       </th>
                     ))}
@@ -171,18 +192,18 @@ export default function NettingPositionTab({
                 <tbody>
                   {workspace.desks.map((owner, rIdx) => (
                     <tr key={owner.id} className="cm-border border-b">
-                      <td className="py-2 pr-2 text-left font-medium">
+                      <td className="py-2 pr-1 text-left font-medium whitespace-nowrap">
                         {owner.label.split(" ")[1]} Net
                       </td>
                       {workspace.desks.map((caller, cIdx) => {
                         const allowed = rIdx === cIdx;
                         const pillTone = allowed ? "cm-pill-ok" : "cm-pill-muted";
                         return (
-                          <td key={caller.id} className="px-2 py-2">
+                          <td key={caller.id} className="px-0.5 py-2 sm:px-2">
                             <span
-                              className={`${pillTone} inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-xs font-medium`}
+                              className={`${pillTone} inline-flex items-center justify-center gap-1 rounded border px-1 py-0.5 font-medium sm:px-1.5`}
                             >
-                              {!allowed && <Lock className="h-3 w-3" />}
+                              {!allowed && <Lock className="hidden h-3 w-3 sm:inline" />}
                               <span>{allowed ? "ALLOW" : "DENIED"}</span>
                             </span>
                           </td>

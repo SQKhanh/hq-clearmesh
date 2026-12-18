@@ -3,7 +3,7 @@
 ## 1. Pluggable `StorageAdapter` Architecture (Local Now -> Enterprise Later)
 
 ClearMesh decouples all non-secret UI state persistence behind the `StorageAdapter` interface (`src/adapters/storageAdapter.ts`):
-- **Current Local Implementation:** `BrowserPreferenceAdapter` stores strictly non-secret UI preferences (theme `light | dark`, active clearing scenario selection) in `localStorage` under a versioned `clearmesh:v1:` namespace, while keeping all FHE transport keypairs, EIP-712 permits, and decrypted balances strictly in volatile RAM (`Uint8Array` zeroized via `zeroizeBuffer()`).
+- **Current Local Implementation:** `BrowserPreferenceAdapter` stores strictly non-secret UI preferences (theme `light | dark`, active clearing scenario selection) in `localStorage` under a versioned `clearmesh:v1:` namespace, while keeping all FHE transport keypairs, EIP-712 permits, and decrypted balances strictly in volatile RAM (`Uint8Array` zeroized via `zeroizeUint8Array()`).
 - **Future Multi-Desk / Institutional Deployment:** Swap `BrowserPreferenceAdapter` with an encrypted IndexedDB or HSM-backed institutional session store without modifying `domain/`, `services/`, or `features/`. Never persist decryption permits or decrypted counterparty outputs in unencrypted browser storage or external unencrypted databases.
 
 ## 2. Mainnet Readiness (BSC Chain ID 56)

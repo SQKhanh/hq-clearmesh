@@ -151,12 +151,13 @@ export function solveMultilateralNettingFast(
     idxMap.set(p, i);
   }
 
-  const inflowsArr = new BigUint64Array(n);
-  const outflowsArr = new BigUint64Array(n);
-  let grossVolume6 = 0n;
-  let overflowRejectedCount = 0;
+  const edgeLen = edges.length;
+  const fromIdx = new Uint16Array(edgeLen);
+  const toIdx = new Uint16Array(edgeLen);
+  const lo = new Uint32Array(edgeLen);
+  const hi = new Uint32Array(edgeLen);
 
-  for (let e = 0; e < edges.length; e++) {
+  for (let e = 0; e < edgeLen; e++) {
     const edge = edges[e]!;
     const u = idxMap.get(edge.from);
     const v = idxMap.get(edge.to);
@@ -169,18 +170,26 @@ export function solveMultilateralNettingFast(
     if (edge.amount6 < 0n || edge.amount6 > LOCAL_MAX_UINT64) {
       throw new RangeError("Edge amount out of euint64 range");
     }
-    const prevOut = outflowsArr[u] ?? 0n;
-    const prevIn = inflowsArr[v] ?? 0n;
-    if (prevOut + edge.amount6 > LOCAL_MAX_UINT64 || prevIn + edge.amount6 > LOCAL_MAX_UINT64) {
-      overflowRejectedCount++;
-      continue;
-    }
-    outflowsArr[u] = prevOut + edge.amount6;
-    inflowsArr[v] = prevIn + edge.amount6;
-    grossVolume6 += edge.amount6;
+    fromIdx[e] = u;
+    toIdx[e] = v;
+    lo[e] = Number(edge.amount6 & 0xffff_ffffn);
+    hi[e] = Number(edge.amount6 >> 32n);
   }
 
-  return buildSummaryMaps(participants, inflowsArr, outflowsArr, grossVolume6, overflowRejectedCount);
+  const inflowsArr = new BigUint64Array(n);
+  const outflowsArr = new BigUint64Array(n);
+  const kernelRes = solveIndexedNettingKernel(n, fromIdx, toIdx, lo, hi, {
+    inflows: inflowsArr,
+    outflows: outflowsArr,
+  });
+
+  return buildSummaryMaps(
+    participants,
+    inflowsArr,
+    outflowsArr,
+    kernelRes.grossVolume6,
+    kernelRes.overflowRejectedCount,
+  );
 }
 
 /**
@@ -193,6 +202,10 @@ export function solveIndexedNettingKernel(
   toIndices: Uint16Array,
   amountsLo: Uint32Array,
   amountsHi: Uint32Array,
+  outFlows6?: {
+    readonly inflows: BigUint64Array;
+    readonly outflows: BigUint64Array;
+  },
 ): {
   readonly grossVolume6: bigint;
   readonly totalDeficit6: bigint;
@@ -253,6 +266,10 @@ export function solveIndexedNettingKernel(
     const iLo = inLo[i]!;
     const oHi = outHi[i]!;
     const oLo = outLo[i]!;
+    if (outFlows6) {
+      outFlows6.inflows[i] = (BigInt(iHi) << 32n) | BigInt(iLo);
+      outFlows6.outflows[i] = (BigInt(oHi) << 32n) | BigInt(oLo);
+    }
     if (iHi > oHi || (iHi === oHi && iLo >= oLo)) {
       const diffHi = iHi - oHi - (iLo < oLo ? 1 : 0);
       const diffLo = (iLo - oLo) >>> 0;

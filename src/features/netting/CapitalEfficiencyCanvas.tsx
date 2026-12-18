@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState } from "react";
-import type { NetPositionRecord, ThemeMode } from "../../domain/types";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { buildCanvasDeskViews } from "../../domain/confidentialView";
 import { formatMicroUsdt } from "../../domain/bigintMath";
+import type { DeskEntity, NetPositionRecord, ThemeMode } from "../../domain/types";
 
 interface CapitalEfficiencyCanvasProps {
+  readonly desks: readonly DeskEntity[];
   readonly positions: readonly NetPositionRecord[];
+  readonly decryptedDeskIds: ReadonlySet<string>;
   readonly grossVolume6: bigint;
   readonly netLiquidity6: bigint;
   readonly multiplier: number;
@@ -11,7 +14,9 @@ interface CapitalEfficiencyCanvasProps {
 }
 
 export function CapitalEfficiencyCanvas({
+  desks,
   positions,
+  decryptedDeskIds,
   grossVolume6,
   netLiquidity6,
   multiplier,
@@ -19,6 +24,15 @@ export function CapitalEfficiencyCanvas({
 }: CapitalEfficiencyCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+
+  const views = useMemo(
+    () => buildCanvasDeskViews(desks, positions, decryptedDeskIds),
+    [
+      desks,
+      positions,
+      decryptedDeskIds,
+    ],
+  );
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -44,6 +58,8 @@ export function CapitalEfficiencyCanvas({
     const muted = isDark ? "#94a3b8" : "#475569";
     const grossColor = isDark ? "#64748b" : "#94a3b8";
     const netColor = isDark ? "#14b8a6" : "#0f766e";
+    const sealedStroke = isDark ? "#475569" : "#94a3b8";
+    const sealedFill = isDark ? "rgba(71, 85, 105, 0.25)" : "rgba(148, 163, 184, 0.22)";
 
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, width, height);
@@ -55,10 +71,11 @@ export function CapitalEfficiencyCanvas({
     const plotW = Math.max(80, width - padL - padR);
     const plotH = height - padT - padB;
 
-    const rawMax = positions.reduce((acc, p) => {
-      const gross = Number(p.inflow6 + p.outflow6) / 1_000_000;
-      const net = Number(p.netAmount6) / 1_000_000;
-      return Math.max(acc, gross, net);
+    const rawMax = views.reduce((acc, v) => {
+      if (!v.revealed || v.grossNum === null || v.netNum === null) {
+        return acc;
+      }
+      return Math.max(acc, v.grossNum, v.netNum);
     }, 1_000);
     const maxVal = Math.max(5_000, Math.ceil(rawMax / 5_000) * 5_000);
 
@@ -79,49 +96,66 @@ export function CapitalEfficiencyCanvas({
       ctx.fillText(`$${labelVal.toLocaleString("en-US")}`, padL - 8, y + 4);
     }
 
-    const groupW = plotW / Math.max(1, positions.length);
+    const groupW = plotW / Math.max(1, views.length);
     const barW = Math.max(10, Math.min(28, groupW * 0.28));
 
-    positions.forEach((p, idx) => {
+    views.forEach((v, idx) => {
       const centerX = padL + groupW * idx + groupW / 2;
-      const grossNum = Number(p.inflow6 + p.outflow6) / 1_000_000;
-      const netNum = Number(p.netAmount6) / 1_000_000;
-      const grossH = (grossNum / maxVal) * plotH;
-      const netH = (netNum / maxVal) * plotH;
 
       if (hoverIdx === idx) {
         ctx.fillStyle = isDark ? "rgba(20, 184, 166, 0.12)" : "rgba(15, 118, 110, 0.08)";
         ctx.fillRect(padL + groupW * idx + 4, padT, groupW - 8, plotH);
       }
 
-      ctx.fillStyle = grossColor;
-      ctx.fillRect(centerX - barW - 3, padT + plotH - grossH, barW, grossH);
+      if (v.revealed && v.grossNum !== null && v.netNum !== null) {
+        const grossH = (v.grossNum / maxVal) * plotH;
+        const netH = (v.netNum / maxVal) * plotH;
 
-      ctx.fillStyle = netColor;
-      ctx.fillRect(centerX + 3, padT + plotH - netH, barW, netH);
+        ctx.fillStyle = grossColor;
+        ctx.fillRect(centerX - barW - 3, padT + plotH - grossH, barW, grossH);
+
+        ctx.fillStyle = netColor;
+        ctx.fillRect(centerX + 3, padT + plotH - netH, barW, netH);
+      } else {
+        const sealedGrossH = Math.round(plotH * 0.34);
+        const sealedNetH = Math.round(plotH * 0.2);
+        ctx.save();
+        ctx.fillStyle = sealedFill;
+        ctx.strokeStyle = sealedStroke;
+        ctx.setLineDash([4, 3]);
+        ctx.fillRect(centerX - barW - 3, padT + plotH - sealedGrossH, barW, sealedGrossH);
+        ctx.strokeRect(centerX - barW - 3, padT + plotH - sealedGrossH, barW, sealedGrossH);
+        ctx.fillRect(centerX + 3, padT + plotH - sealedNetH, barW, sealedNetH);
+        ctx.strokeRect(centerX + 3, padT + plotH - sealedNetH, barW, sealedNetH);
+        ctx.setLineDash([]);
+        ctx.fillStyle = muted;
+        ctx.textAlign = "center";
+        ctx.fillText("SEALED", centerX, padT + plotH - sealedGrossH - 6);
+        ctx.restore();
+      }
 
       ctx.fillStyle = ink;
       ctx.textAlign = "center";
-      ctx.fillText(p.label.split(" ")[1] ?? p.label, centerX, height - 14);
+      ctx.fillText(v.shortLabel, centerX, height - 14);
     });
 
     ctx.textAlign = "left";
     ctx.fillStyle = grossColor;
     ctx.fillRect(padL, 8, 10, 10);
     ctx.fillStyle = muted;
-    ctx.fillText("Gross Bilateral Flow", padL + 15, 17);
+    ctx.fillText("Gross Flow (Revealed)", padL + 15, 17);
 
     ctx.fillStyle = netColor;
-    ctx.fillRect(padL + 145, 8, 10, 10);
+    ctx.fillRect(padL + 155, 8, 10, 10);
     ctx.fillStyle = ink;
-    ctx.fillText("Net Settlement", padL + 160, 17);
+    ctx.fillText("Net Settlement", padL + 170, 17);
   }, [
     hoverIdx,
-    positions,
     theme,
+    views,
   ]);
 
-  const hovered = hoverIdx !== null ? positions[hoverIdx] : undefined;
+  const hovered = hoverIdx !== null ? views[hoverIdx] : undefined;
 
   return (
     <div className="space-y-3">
@@ -150,8 +184,8 @@ export function CapitalEfficiencyCanvas({
             return;
           }
           const idx = Math.min(
-            positions.length - 1,
-            Math.max(0, Math.floor((x / plotW) * positions.length)),
+            views.length - 1,
+            Math.max(0, Math.floor((x / plotW) * views.length)),
           );
           setHoverIdx(idx);
         }}
@@ -164,10 +198,16 @@ export function CapitalEfficiencyCanvas({
           data-testid="canvas-hover-readout"
         >
           <span className="font-medium">{hovered.label}</span>
-          <span>
-            Inflow+Outflow: {formatMicroUsdt(hovered.inflow6 + hovered.outflow6)} cUSDT | Net:{" "}
-            {formatMicroUsdt(hovered.netAmount6)} cUSDT
-          </span>
+          {hovered.revealed ? (
+            <span>
+              Inflow+Outflow: {hovered.grossFlowUsdt} cUSDT | Net: {hovered.netAmountUsdt} cUSDT
+            </span>
+          ) : (
+            <span className="hash-code cm-muted">
+              ACL_SEALED (EIP-712 userDecrypt required · handle{" "}
+              {hovered.netHandle.slice(0, 10)}...{hovered.netHandle.slice(-6)})
+            </span>
+          )}
         </div>
       )}
     </div>

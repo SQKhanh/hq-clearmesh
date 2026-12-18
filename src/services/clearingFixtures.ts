@@ -10,7 +10,12 @@ import type {
   EncryptedPayableCommitment,
   NetPositionRecord,
 } from "../domain/types";
-import { deterministicHandle, type ClearingWorkspaceState } from "./clearingPresets";
+import { encodeSubmitPayableCalldata } from "../adapters/clearinghouseAbi";
+import {
+  type ClearingWorkspaceState,
+  type PayableProofArtifact,
+  deterministicHandle,
+} from "./clearingPresets";
 
 export type BaseWorkspaceInput = Omit<
   ClearingWorkspaceState,
@@ -28,6 +33,7 @@ export type BaseWorkspaceInput = Omit<
 export function recomputeDerivedWorkspace(
   base: BaseWorkspaceInput,
   settledMap: ReadonlyMap<string, boolean>,
+  proofMap: ReadonlyMap<number, PayableProofArtifact> = new Map(),
 ): ClearingWorkspaceState {
   const deskByAddr = new Map(
     base.desks.map((d, idx) => [
@@ -42,6 +48,19 @@ export function recomputeDerivedWorkspace(
   const commitments: EncryptedPayableCommitment[] = base.rawEdges.map((edge, idx) => {
     const dEntry = deskByAddr.get(edge.from);
     const cEntry = deskByAddr.get(edge.to);
+    const proof = proofMap.get(idx);
+    const fallbackHandle = deterministicHandle(
+      `${base.cycleId}:${idx}:${edge.from}:${edge.to}`,
+      edge.amount6.toString(),
+    );
+    const fallbackProof = deterministicHandle(
+      `proof:${base.cycleId}:${idx}`,
+      edge.amount6.toString(),
+    );
+    const handle = proof?.externalHandle ?? fallbackHandle;
+    const calldata =
+      proof?.calldataPreview ??
+      encodeSubmitPayableCalldata(base.cycleId, edge.to as `0x${string}`, handle, fallbackProof);
     return {
       id: `edge-${base.cycleId}-${idx}`,
       index: idx,
@@ -49,14 +68,12 @@ export function recomputeDerivedWorkspace(
       debtorLabel: dEntry?.d.label ?? edge.from.slice(0, 10),
       creditor: edge.to as `0x${string}`,
       creditorLabel: cEntry?.d.label ?? edge.to.slice(0, 10),
-      ciphertextHandle: deterministicHandle(
-        `${base.cycleId}:${idx}:${edge.from}:${edge.to}`,
-        edge.amount6.toString(),
-      ),
-      inputProofPreview: deterministicHandle(
-        `proof:${base.cycleId}:${idx}`,
-        edge.amount6.toString(),
-      ),
+      ciphertextHandle: handle,
+      inputProofPreview: proof?.inputProofPreview ?? fallbackProof,
+      inputProofBytes: proof?.inputProofBytes ?? 32,
+      encryptionMs: proof?.encryptionMs ?? 0,
+      proofSource: proof?.proofSource ?? "Cycle Preset Ciphertext",
+      calldataPreview: calldata,
       hcuCost: HCU_SUBMIT_PAYABLE_BASE,
       submittedAtIso: new Date(1_760_000_000_000 + idx * 15_000).toISOString(),
     };

@@ -63,11 +63,12 @@ export default function App() {
             isProbingRpc={ctrl.isProbingRpc}
             isBootingSdk={ctrl.isBootingSdk}
             onProbeRpc={() => void ctrl.refreshBscRpc()}
+            onProbeCustomContract={(addr) => void ctrl.probeCustomContract(addr)}
             onInitSdk={(reqWallet) => void ctrl.initializeZamaSdk(reqWallet)}
             onWrap={(amt18) => ctrl.runSessionMutation((s) => s.wrapUnderlyingToCUsdt(amt18))}
             onUnwrap={(amt6) => ctrl.runSessionMutation((s) => s.unwrapCUsdtToUnderlying(amt6))}
             onSetOperatorTtl={(ttl) => ctrl.runSessionMutation((s) => s.setOperatorTtl(ttl))}
-            onRevealVault={() => ctrl.runSessionMutation((s) => s.revealVaultBalance())}
+            onRevealVault={() => void ctrl.revealVaultWithDecryptMode()}
             onZeroizeRam={() => ctrl.runSessionMutation((s) => s.zeroizeRam())}
           />
         )}
@@ -76,9 +77,8 @@ export default function App() {
           <Suspense fallback={<TabFallback />}>
             <PayablesDeskTab
               workspace={ctrl.workspace}
-              onSubmitPayable={(creditorId, amt6) =>
-                ctrl.runSessionMutation((s) => s.submitPayable(creditorId, amt6))
-              }
+              isEncrypting={ctrl.isEncryptingPayable}
+              onSubmitPayable={(creditorId, amt6) => void ctrl.submitPayableEncrypted(creditorId, amt6)}
             />
           </Suspense>
         )}
@@ -87,11 +87,10 @@ export default function App() {
           <Suspense fallback={<TabFallback />}>
             <NettingPositionTab
               workspace={ctrl.workspace}
+              sdkStatus={ctrl.sdkStatus}
               theme={ctrl.theme}
               onCloseCycle={() => ctrl.runSessionMutation((s) => s.closeCycle())}
-              onDecryptActivePosition={() =>
-                ctrl.runSessionMutation((s) => s.decryptActiveDeskNetPosition())
-              }
+              onDecryptActivePosition={() => void ctrl.decryptNetWithDecryptMode()}
             />
           </Suspense>
         )}
@@ -100,6 +99,7 @@ export default function App() {
           <Suspense fallback={<TabFallback />}>
             <AtomicSettlementTab
               workspace={ctrl.workspace}
+              chainSnapshot={ctrl.chainSnapshot}
               onSettleActiveDesk={() =>
                 ctrl.runSessionMutation((s) => s.settleOrClaimForActiveDesk())
               }

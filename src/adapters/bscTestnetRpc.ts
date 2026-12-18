@@ -7,7 +7,9 @@ import {
   BSC_TESTNET_CUSDC_MOCK,
   BSC_TESTNET_RPC_PRIMARY,
   BSC_TESTNET_WRAPPERS_REGISTRY,
+  CLEARMESH_CONTRACT_ADDRESS,
   ERC7984_VIEW_ABI,
+  LOCAL_CONTRACT_STATUS_LABEL,
   WRAPPERS_REGISTRY_ABI,
 } from "./clearinghouseAbi";
 
@@ -33,8 +35,25 @@ export function evaluateChainSnapshot(params: {
   readonly tokenSymbol: string;
   readonly tokenDecimals: number | null;
   readonly pairCount: number | null;
+  readonly customContractAddress?: `0x${string}` | null;
+  readonly customContractDeployed?: boolean;
 }): BscChainSnapshot {
   const preset = getZamaBscTestnetPreset();
+  const targetContract = params.customContractAddress ?? CLEARMESH_CONTRACT_ADDRESS;
+  const customDeployed = Boolean(params.customContractDeployed && targetContract);
+  const customClearinghouse = targetContract
+    ? {
+        address: targetContract,
+        deployed: customDeployed,
+        statusLabel: customDeployed
+          ? "Deployed Bytecode Verified on BSC 97"
+          : "No Bytecode at Custom Address on BSC 97",
+      }
+    : {
+        address: null,
+        deployed: false,
+        statusLabel: LOCAL_CONTRACT_STATUS_LABEL,
+      };
   if (params.chainId !== BSC_TESTNET_CHAIN_ID) {
     return {
       status: "error",
@@ -53,6 +72,7 @@ export function evaluateChainSnapshot(params: {
         deployed: false,
         pairCount: null,
       },
+      customClearinghouse,
       zamaPreset: preset,
       fetchedAtIso: new Date().toISOString(),
       errorMessage: `Chain ID mismatch: expected ${BSC_TESTNET_CHAIN_ID}, got ${params.chainId}`,
@@ -76,6 +96,7 @@ export function evaluateChainSnapshot(params: {
       deployed: params.regDeployed,
       pairCount: params.pairCount,
     },
+    customClearinghouse,
     zamaPreset: preset,
     fetchedAtIso: new Date().toISOString(),
     errorMessage: null,
@@ -85,6 +106,7 @@ export function evaluateChainSnapshot(params: {
 export async function fetchBscTestnetSnapshot(
   signal?: AbortSignal,
   rpcUrl: string = BSC_TESTNET_RPC_PRIMARY,
+  customContractAddress: `0x${string}` | null = CLEARMESH_CONTRACT_ADDRESS,
 ): Promise<BscChainSnapshot> {
   const preset = getZamaBscTestnetPreset();
   const client = createPublicClient({
@@ -152,6 +174,16 @@ export async function fetchBscTestnetSnapshot(
       pairCount = null;
     }
 
+    let customContractDeployed = false;
+    if (customContractAddress) {
+      try {
+        const customCode = await client.getCode({ address: customContractAddress });
+        customContractDeployed = Boolean(customCode && customCode !== "0x");
+      } catch {
+        customContractDeployed = false;
+      }
+    }
+
     return evaluateChainSnapshot({
       chainId,
       blockNumber: Number(blockBigInt),
@@ -162,6 +194,8 @@ export async function fetchBscTestnetSnapshot(
       tokenSymbol,
       tokenDecimals: Number(tokenDecimals),
       pairCount,
+      customContractAddress,
+      customContractDeployed,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : "RPC probe failed";

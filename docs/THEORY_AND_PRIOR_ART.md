@@ -57,5 +57,5 @@ Maintaining an encrypted $N \times N$ matrix $M[u][v]$ and computing $\sum_j M[j
 ## 4. Algorithmic Hot-Path Acceleration (Off-Chain Verification Engine)
 
 To support real-time auditability, cycle simulation, and large-scale institutional backtesting ($500+$ desks $\times\ 10{,}000+$ payables, $10{,}000+$ ACL handles):
-- **Hot Path A (Netting Conservation Solver):** Replaces naive $O(N^2)$ dense adjacency-matrix scanning with a dense flat `BigInt64Array` / indexed ledger pass ($O(E + N)$), achieving $>100\times$ speedup on sparse/institutional clearing graphs.
+- **Hot Path A (Netting Conservation Solver):** Replaces naive $O(N^2)$ dense adjacency-matrix scanning with a flat two-limb `Uint32Array` / `BigUint64Array` indexed ledger pass ($O(E + N)$), achieving $>100\times$ speedup on sparse/institutional clearing graphs.
 - **Hot Path B (ACL Isolation & HCU Budget Verifier):** Replaces naive $O(H \cdot P)$ linear permission scans with a flat typed bitmask / `Uint32Array` participant index ($O(H)$), achieving $>100\times$ speedup for real-time ACL matrix verification.

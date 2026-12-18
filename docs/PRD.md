@@ -9,7 +9,7 @@
 
 ### Failure Mode When Public
 - **Topology & Strategy Leakage:** Posting bilateral obligations (`A -> B: $10,000`, `B -> C: $9,800`, `C -> A: $9,500`) in plaintext reveals active trading relationships, directional flow, inventory stress, and desk margins to competitors and MEV searchers.
-- **Capital Lockup Without Netting:** Settling each bilateral leg gross requires **$29,300** of pre-funded liquidity across the three desks. With multilateral netting, net flows drop to `A: -$500`, `B: -$200`, `C: +$700`? Wait — check the arithmetic:
+- **Capital Lockup Without Netting:** Settling each bilateral leg gross requires **$29,300** of pre-funded liquidity across the three desks. With multilateral netting, the bilateral flows resolve strictly to three single net transfers:
   - `A`: inflow `$9,500`, outflow `$10,000` => Net **-$500**
   - `B`: inflow `$10,000`, outflow `$9,800` => Net **+$200**
   - `C`: inflow `$9,800`, outflow `$9,500` => Net **+$300**
@@ -31,12 +31,12 @@
    - Live BSC Testnet Chain ID `97` connection check (`https://bsc-testnet-rpc.publicnode.com`) verifying `cUSDCMock` (`0xbD875FBC6048461f703691793049Da082CeF9e78`) and `ConfidentialTokenWrappersRegistry` (`0x84c5B9669b1BA109D31096c64AFEF1473Ac4Db43`), plus `@zama-fhe/sdk` `bscTestnet` preset inspection.
    - Wrap / Unwrap BEP-20 USDT/USDC (`18` or `6` decimals) <-> ERC-7984 `cUSDT` (`6` decimals, exact BigInt scaling).
    - Short-expiry `setOperator` authorization manager (`15m`, `1h`, `24h` max cap, instant revocation).
-   - EIP-712 `userDecrypt` private balance reveal in volatile RAM with one-click **Zeroize RAM**.
+   - Local Session Decrypt in volatile RAM with one-click **Zeroize RAM** (or on-chain EIP-712 KMS `userDecrypt` permit when an EVM EIP-1193 wallet is connected).
 
 2. **Tab 2 — `Encrypted Payables Desk`**
    - Configure or join a Clearing Cycle (`3` to `6` desks, max `16` per cycle on-chain).
-   - Encrypt payable amount client-side (`externalEuint64` + `inputProof`) and submit to `ClearMeshClearinghouse`.
-   - Real-time **HCU Transaction Budget** gauge showing constant $O(1)$ HCU per submission (~142k HCU) vs quadratic $O(N^2)$ failure threshold.
+   - Encrypt payable amount client-side via `@zama-fhe/sdk` TFHE Web Worker (`externalEuint64` + `inputProof`) and build `submitEncryptedPayable` calldata.
+   - Real-time **HCU Transaction Budget** gauge showing constant $O(1)$ HCU per submission (`135,128` HCU baseline) vs quadratic $O(N^2)$ failure threshold.
    - **Anonymous Commitment Graph** displaying only ciphertext handles (`0x...`) and masked direction — zero plaintext bilateral amounts exposed.
 
 3. **Tab 3 — `FHE Netting & Private Position`**

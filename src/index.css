@@ -16,6 +16,9 @@
   --cm-warn-soft: #fef7e6;
   --cm-err: #b91c1c;
   --cm-err-soft: #fdecec;
+  --cm-btn-disabled-bg: #e2e8f0;
+  --cm-btn-disabled-fg: #334155;
+  --cm-btn-disabled-border: #cbd5e1;
 }
 
 [data-theme="dark"] {
@@ -34,6 +37,9 @@
   --cm-warn-soft: #2b230b;
   --cm-err: #f87171;
   --cm-err-soft: #311216;
+  --cm-btn-disabled-bg: #1e293b;
+  --cm-btn-disabled-fg: #94a3b8;
+  --cm-btn-disabled-border: #334155;
 }
 
 html,
@@ -172,7 +178,10 @@ body {
 }
 
 .cm-btn-primary:disabled {
-  opacity: 0.45;
+  background-color: var(--cm-btn-disabled-bg);
+  color: var(--cm-btn-disabled-fg);
+  border-color: var(--cm-btn-disabled-border);
+  opacity: 1;
   cursor: not-allowed;
 }
 
@@ -190,7 +199,10 @@ body {
 }
 
 .cm-btn-ghost:disabled {
-  opacity: 0.45;
+  background-color: var(--cm-btn-disabled-bg);
+  color: var(--cm-btn-disabled-fg);
+  border-color: var(--cm-btn-disabled-border);
+  opacity: 1;
   cursor: not-allowed;
 }
 

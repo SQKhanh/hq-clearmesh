@@ -19,6 +19,7 @@ interface ShieldVaultTabProps {
   readonly isProbingRpc: boolean;
   readonly isBootingSdk: boolean;
   readonly onProbeRpc: () => void;
+  readonly onProbeCustomContract: (address: string) => void;
   readonly onInitSdk: (requestWallet: boolean) => void;
   readonly onWrap: (amount18: bigint) => void;
   readonly onUnwrap: (amount6: bigint) => void;
@@ -35,6 +36,7 @@ export default function ShieldVaultTab({
   isProbingRpc,
   isBootingSdk,
   onProbeRpc,
+  onProbeCustomContract,
   onInitSdk,
   onWrap,
   onUnwrap,
@@ -144,10 +146,19 @@ export default function ShieldVaultTab({
                   <Eye className="h-4 w-4" />
                 )}
                 <span>
-                  {workspace.vaultRevealed ? "Hide & Zeroize RAM" : "EIP-712 userDecrypt Balance"}
+                  {workspace.vaultRevealed
+                    ? "Hide & Zeroize RAM"
+                    : sdkStatus.mode === "wallet-eip1193"
+                      ? "EIP-712 KMS userDecrypt Balance"
+                      : "Local Session Decrypt"}
                 </span>
               </button>
             </div>
+            {sdkStatus.mode !== "wallet-eip1193" && (
+              <p className="cm-muted text-xs">
+                Local Session Decrypt active in RAM (Connect Wallet EIP-1193 for Onchain KMS EIP-712).
+              </p>
+            )}
           </div>
 
           <div className="cm-border border-t pt-4">
@@ -196,6 +207,7 @@ export default function ShieldVaultTab({
           isProbingRpc={isProbingRpc}
           isBootingSdk={isBootingSdk}
           onProbeRpc={onProbeRpc}
+          onProbeCustomContract={onProbeCustomContract}
           onInitSdk={onInitSdk}
         />
       </div>
