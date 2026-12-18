@@ -11,6 +11,8 @@ import {IClearMeshClearinghouse} from "./IClearMeshClearinghouse.sol";
  */
 abstract contract ClearMeshStorage is IClearMeshClearinghouse {
     uint256 public constant MAX_PARTICIPANTS = 16;
+    uint64 public constant MIN_SETTLEMENT_WINDOW = 1 minutes;
+    uint64 public constant MAX_SETTLEMENT_WINDOW = 30 days;
     uint64 public constant DEFAULT_SETTLEMENT_WINDOW = 1 hours;
 
     uint256 public nextCycleId;

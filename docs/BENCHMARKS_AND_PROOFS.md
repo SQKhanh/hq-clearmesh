@@ -15,7 +15,7 @@ All hot-path benchmarks execute full un-hoisted workloads end-to-end inside `tes
 |---|---|---|---|---|
 | **Hot Path A:** Netting Solver (`500 x 10,000`) | `40.5401 ops/s` (`25.0174 ms` mean) | `7,877.51 ops/s` (`0.1282 ms` mean) | **`194.31x`** (`>= 100x`) | PASS (`0` warnings) |
 | **Hot Path B:** ACL & HCU Verifier (`10,000 x 16`) | `170.59 ops/s` (`5.8956 ms` mean) | `45,773.98 ops/s` (`0.0243 ms` mean) | **`268.33x`** (`>= 100x`) | PASS (`0` warnings) |
-| **Solidity FHEVM `submitEncryptedPayable` HCU** | $O(N^2)$ matrix loop at close | Constant `O(1)` `globalHCU` (`hcus[1] == hcus[2] == hcus[3]`, app estimator baseline `135,128` HCU) | **`O(1)` constant** across 5-desk edges | PASS (`9/9` Hardhat tests) |
+| **Solidity FHEVM `submitEncryptedPayable` HCU** | $O(N^2)$ matrix loop at close | Constant `O(1)` `globalHCU` (`hcus[1] == hcus[2] == hcus[3]`, app estimator baseline `135,128` HCU) | **`O(1)` constant** across 5-desk edges | PASS (`10/10` Hardhat tests) |
 | **Production App Entry (`dist/assets/index-*.js`)** | Monolithic SDK bundle | `47.65 kB` (`14.86 kB` gzip) + lazy tabs & lazy SDK WASM | Instant FCP + `0` CSP/console/HTTP errors | PASS (Local PROD `:3006`) |
 
 ---

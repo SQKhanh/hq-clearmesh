@@ -58,7 +58,8 @@ contract ClearMeshClearinghouse is ClearMeshStorage, ZamaBscConfig, ReentrancyGu
         }
 
         c.state = CycleState.CLOSED;
-        c.settlementDeadline = uint64(block.timestamp) + c.settlementWindow;
+        uint256 rawDeadline = block.timestamp + uint256(c.settlementWindow);
+        c.settlementDeadline = rawDeadline > type(uint64).max ? type(uint64).max : uint64(rawDeadline);
 
         euint64 totalDeficit = FHE.asEuint64(0);
         ebool anyDeficitOverflow = FHE.asEbool(false);
@@ -220,7 +221,13 @@ contract ClearMeshClearinghouse is ClearMeshStorage, ZamaBscConfig, ReentrancyGu
     ) private returns (uint256 cycleId) {
         if (cToken == address(0)) revert InvalidTokenAddress(cToken);
         if (submissionDeadline <= block.timestamp) revert InvalidDeadline(submissionDeadline);
-        if (settlementWindow == 0) revert InvalidSettlementWindow(settlementWindow);
+        if (
+            settlementWindow < MIN_SETTLEMENT_WINDOW ||
+            settlementWindow > MAX_SETTLEMENT_WINDOW ||
+            uint256(block.timestamp) + uint256(settlementWindow) > type(uint64).max
+        ) {
+            revert InvalidSettlementWindow(settlementWindow);
+        }
         uint256 len = participants.length;
         if (len < 2 || len > MAX_PARTICIPANTS) revert InvalidParticipantCount(len);
 

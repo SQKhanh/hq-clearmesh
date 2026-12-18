@@ -245,4 +245,34 @@ describe("ClearMesh HB-11 Escrow Refund & HB-12 ebool ACL Suite", function () {
     expect(await clearinghouse.isHandleAllowed(edges[0].handle, outsider.address)).to.equal(false);
     expect(await clearinghouse.isHandlePubliclyDecryptable(edges[0].handle)).to.equal(false);
   });
+
+  it("HB-13 PoC: enforces MIN/MAX settlementWindow bounds and prevents closeCycle Panic(0x11) overflow", async function () {
+    const { cUsdtAddr, clearinghouse } = await deployFixture();
+    const minWin = await clearinghouse.MIN_SETTLEMENT_WINDOW();
+    const maxWin = await clearinghouse.MAX_SETTLEMENT_WINDOW();
+    expect(minWin).to.equal(60n);
+    expect(maxWin).to.equal(30n * 86_400n);
+
+    const sub = (await time.latest()) + 3600;
+    for (const invalid of [0n, 1n, minWin - 1n, maxWin + 1n, MAX_UINT64]) {
+      await expect(
+        clearinghouse.createCycleWithWindow([alice.address, bob.address], cUsdtAddr, sub, invalid),
+      ).to.be.revertedWithCustomError(clearinghouse, "InvalidSettlementWindow");
+    }
+
+    await (
+      await clearinghouse.createCycleWithWindow([alice.address, bob.address], cUsdtAddr, sub, minWin)
+    ).wait();
+    await (await clearinghouse.closeCycle(0)).wait();
+    const d0 = await clearinghouse.getCycleDeadlines(0);
+    expect(d0.settlementWindow).to.equal(minWin);
+
+    await (
+      await clearinghouse.createCycleWithWindow([alice.address, bob.address], cUsdtAddr, sub + 60, maxWin)
+    ).wait();
+    await (await clearinghouse.closeCycle(1)).wait();
+    const d1 = await clearinghouse.getCycleDeadlines(1);
+    expect(d1.settlementWindow).to.equal(maxWin);
+    expect(d1.settlementDeadline).to.be.greaterThan(0n);
+  });
 });
