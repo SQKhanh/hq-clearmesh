@@ -116,6 +116,8 @@ export class LiveChainCoordinator {
           ? (`${enc.inputProof.slice(0, 18)}...${enc.inputProof.slice(-8)}` as `0x${string}`)
           : enc.inputProof;
       return {
+        boundCycleId: params.cycleId,
+        boundDebtorAddress: params.userAddress,
         externalHandle: enc.externalHandle,
         inputProofPreview: preview,
         inputProofBytes,
@@ -141,6 +143,8 @@ export class LiveChainCoordinator {
         params.amount6.toString(),
       );
       return {
+        boundCycleId: params.cycleId,
+        boundDebtorAddress: params.userAddress,
         externalHandle: fallbackHandle,
         inputProofPreview: fallbackProof,
         inputProofBytes: 32,

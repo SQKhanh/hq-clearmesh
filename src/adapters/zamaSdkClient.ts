@@ -1,7 +1,7 @@
 import { createPublicClient, createWalletClient, custom, http, type EIP1193Provider } from "viem";
 import { bscTestnet as viemBscTestnet } from "viem/chains";
 import { bscTestnet as zamaBscTestnet, type FheChain } from "@zama-fhe/sdk/chains";
-import { BSC_TESTNET_RPC_PRIMARY } from "./clearinghouseAbi";
+import { BSC_TESTNET_CHAIN_ID, BSC_TESTNET_RPC_PRIMARY } from "./clearinghouseAbi";
 
 export interface ZamaSdkRuntimeStatus {
   readonly initialized: boolean;
@@ -31,10 +31,66 @@ interface Eip1193Window {
   ethereum?: EIP1193Provider;
 }
 
+export function assertEip1193Provider(
+  requestWallet: boolean,
+  provider: EIP1193Provider | undefined,
+): EIP1193Provider | undefined {
+  if (requestWallet && !provider) {
+    throw new Error(
+      "No EIP-1193 wallet provider detected. Install MetaMask or Rabby, or use 'Boot Zama SDK (Read-only)'.",
+    );
+  }
+  return provider;
+}
+
+function parseChainId(rawChainId: unknown): number {
+  if (typeof rawChainId === "number") {
+    return rawChainId;
+  }
+  if (typeof rawChainId === "string") {
+    return rawChainId.startsWith("0x")
+      ? Number.parseInt(rawChainId, 16)
+      : Number.parseInt(rawChainId, 10);
+  }
+  return -1;
+}
+
+export async function ensureBscTestnetWalletChain(
+  ethProvider: EIP1193Provider,
+): Promise<void> {
+  const currentId = parseChainId(await ethProvider.request({ method: "eth_chainId" }));
+  if (currentId === BSC_TESTNET_CHAIN_ID) {
+    return;
+  }
+  try {
+    await ethProvider.request({
+      method: "wallet_switchEthereumChain",
+      params: [
+        {
+          chainId: "0x61",
+        },
+      ],
+    });
+  } catch {
+    throw new Error(
+      `Wrong wallet chain (${currentId}): switch wallet to BSC Testnet Chain ID 97 (0x61) before signing EIP-712 permit.`,
+    );
+  }
+  const switchedId = parseChainId(await ethProvider.request({ method: "eth_chainId" }));
+  if (switchedId !== BSC_TESTNET_CHAIN_ID) {
+    throw new Error(
+      `Wrong wallet chain (${switchedId}): switch wallet to BSC Testnet Chain ID 97 (0x61) before signing EIP-712 permit.`,
+    );
+  }
+}
+
 export async function createZamaBscSession(
   rpcUrl: string = BSC_TESTNET_RPC_PRIMARY,
   requestWallet: boolean = false,
 ): Promise<ZamaSdkSessionHandle> {
+  const rawProvider = (globalThis as unknown as Eip1193Window).ethereum;
+  const ethProvider = assertEip1193Provider(requestWallet, rawProvider);
+
   const [
     sdkMod,
     viemMod,
@@ -54,10 +110,6 @@ export async function createZamaBscSession(
     chain: viemBscTestnet,
     transport: http(rpcUrl),
   });
-
-  const ethProvider = typeof window !== "undefined"
-    ? (window as unknown as Eip1193Window).ethereum
-    : undefined;
 
   let connectedAccount: `0x${string}` | null = null;
   let sdkInstance: InstanceType<typeof sdkMod.ZamaSDK>;
@@ -84,53 +136,54 @@ export async function createZamaBscSession(
       method: "eth_requestAccounts",
     })) as `0x${string}`[];
     connectedAccount = accounts[0] ?? null;
-    if (connectedAccount) {
-      const accountAddr = connectedAccount;
-      const walletClient = createWalletClient({
+    if (!connectedAccount) {
+      throw new Error("Wallet authorization failed: no account granted by EIP-1193 provider.");
+    }
+    const accountAddr = connectedAccount;
+    const walletClient = createWalletClient({
+      account: accountAddr,
+      chain: viemBscTestnet,
+      transport: custom(ethProvider),
+    });
+    const config = viemMod.createConfig({
+      chains: [chain],
+      publicClient,
+      walletClient,
+      ethereum: ethProvider,
+      storage: sdkMod.memoryStorage,
+      permitStorage: sdkMod.memoryStorage,
+      relayers: {
+        [chain.id]: webMod.web({
+          offloadEncrypt: "auto",
+        }),
+      },
+    });
+    sdkInstance = new sdkMod.ZamaSDK(config);
+    mode = "wallet-eip1193";
+    requestEip712Permit = async (contractAddress: `0x${string}`) => {
+      await ensureBscTestnetWalletChain(ethProvider);
+      return walletClient.signTypedData({
         account: accountAddr,
-        chain: viemBscTestnet,
-        transport: custom(ethProvider),
-      });
-      const config = viemMod.createConfig({
-        chains: [chain],
-        publicClient,
-        walletClient,
-        ethereum: ethProvider,
-        storage: sdkMod.memoryStorage,
-        permitStorage: sdkMod.memoryStorage,
-        relayers: {
-          [chain.id]: webMod.web({
-            offloadEncrypt: "auto",
-          }),
+        domain: {
+          name: "Authorization token",
+          version: "1",
+          chainId: chain.id,
+          verifyingContract: contractAddress,
+        },
+        types: {
+          Reencrypt: [
+            {
+              name: "publicKey",
+              type: "bytes32",
+            },
+          ],
+        },
+        primaryType: "Reencrypt",
+        message: {
+          publicKey: "0x0000000000000000000000000000000000000000000000000000000000000000",
         },
       });
-      sdkInstance = new sdkMod.ZamaSDK(config);
-      mode = "wallet-eip1193";
-      requestEip712Permit = async (contractAddress: `0x${string}`) =>
-        walletClient.signTypedData({
-          account: accountAddr,
-          domain: {
-            name: "Authorization token",
-            version: "1",
-            chainId: chain.id,
-            verifyingContract: contractAddress,
-          },
-          types: {
-            Reencrypt: [
-              {
-                name: "publicKey",
-                type: "bytes32",
-              },
-            ],
-          },
-          primaryType: "Reencrypt",
-          message: {
-            publicKey: "0x0000000000000000000000000000000000000000000000000000000000000000",
-          },
-        });
-    } else {
-      sdkInstance = createReadonlySdk();
-    }
+    };
   } else {
     sdkInstance = createReadonlySdk();
   }

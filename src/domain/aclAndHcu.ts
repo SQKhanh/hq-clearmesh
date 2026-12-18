@@ -86,6 +86,9 @@ export function verifyAclAndHcuFast(
       Number.isInteger(h.ownerIndex) &&
       h.ownerIndex >= 0 &&
       h.ownerIndex < 32 &&
+      Number.isInteger(h.hcuCost) &&
+      h.hcuCost >= 0 &&
+      h.hcuCost <= 0xffff_ffff &&
       (typeof h.aclBitmask === "bigint"
         ? h.aclBitmask >= 0n && h.aclBitmask <= 0xffff_ffffn
         : h.aclBitmask >= 0 && h.aclBitmask <= 0xffff_ffff),

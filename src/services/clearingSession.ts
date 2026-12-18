@@ -161,6 +161,16 @@ export class ClearingSessionController {
       throw new RangeError("Encrypted payable amount must be > 0");
     }
     if (proofArtifact) {
+      if (proofArtifact.boundCycleId !== this.state.cycleId) {
+        throw new Error(
+          `StaleCycleArtifact: Expected cycle #${proofArtifact.boundCycleId}, active cycle is #${this.state.cycleId}`,
+        );
+      }
+      if (proofArtifact.boundDebtorAddress.toLowerCase() !== debtor.address.toLowerCase()) {
+        throw new Error(
+          `StaleDeskArtifact: Proof bound to ${proofArtifact.boundDebtorAddress}, active debtor is ${debtor.address}`,
+        );
+      }
       this.proofArtifacts.set(this.state.rawEdges.length, proofArtifact);
     }
     const nextEdges: RawPayableEdge[] = [

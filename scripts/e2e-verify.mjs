@@ -84,6 +84,13 @@ async function main() {
       throw new Error(`Expected 6,000.00 cUSDT after wrap+reveal, got: ${revealedText}`);
     }
 
+    await page.getByRole("button", { name: "Connect Wallet (EIP-1193)" }).click();
+    const walletAlert = await page.getByRole("alert").innerText();
+    if (!walletAlert.includes("No EIP-1193 wallet provider detected")) {
+      throw new Error(`Expected explicit missing wallet alert (HB-18), got: ${walletAlert}`);
+    }
+    await page.getByRole("button", { name: "Dismiss" }).click();
+
     await page.getByRole("button", { name: "Boot Zama SDK (Read-only)" }).click();
     await page.getByRole("button", { name: /Re-probe 97/i }).click();
     await page.waitForFunction(

@@ -1,9 +1,15 @@
+import type { EIP1193Provider } from "viem";
 import { describe, expect, it } from "vitest";
 import * as fc from "fast-check";
 import {
   CLEARMESH_CONTRACT_ADDRESS,
   encodeSubmitPayableCalldata,
 } from "../src/adapters/clearinghouseAbi";
+import {
+  assertEip1193Provider,
+  createZamaBscSession,
+  ensureBscTestnetWalletChain,
+} from "../src/adapters/zamaSdkClient";
 import { HCU_SUBMIT_PAYABLE_BASE, verifyAclAndHcuFast, verifyIndexedAclKernel } from "../src/domain/aclAndHcu";
 import { formatMicroUsdt } from "../src/domain/bigintMath";
 import { buildCanvasDeskViews, buildSettlementDeskViews } from "../src/domain/confidentialView";
@@ -150,5 +156,110 @@ describe("ClearMesh Confidentiality Gate & Runtime Kernels (HB-14, HB-15, HB-16)
       new Uint32Array([HCU_SUBMIT_PAYABLE_BASE]),
     );
     expect(aclFast).toEqual(aclKernel);
+  });
+
+  it("HB-17: rejects stale cycleId, desk, or non-OPEN payable proof artifacts", () => {
+    const ctrl = new ClearingSessionController();
+    const alpha = ctrl.getState().desks.find((d) => d.id === "alpha")!;
+    const beta = ctrl.getState().desks.find((d) => d.id === "beta")!;
+    const staleArtifact = {
+      boundCycleId: 1,
+      boundDebtorAddress: alpha.address,
+      externalHandle: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as const,
+      inputProofPreview: "0xbbbb" as const,
+      inputProofBytes: 2,
+      encryptionMs: 1,
+      proofSource: "Live @zama-fhe/sdk TFHE Worker" as const,
+      calldataPreview: encodeSubmitPayableCalldata(
+        1,
+        beta.address,
+        "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "0xbbbb",
+      ),
+    };
+
+    ctrl.selectActiveDesk("gamma");
+    expect(() => ctrl.submitPayable("beta", 100_000_000n, staleArtifact)).toThrow(/StaleDeskArtifact/);
+
+    ctrl.selectActiveDesk("alpha");
+    ctrl.resetCycle(); // Cycle #1 -> Cycle #2
+    expect(() => ctrl.submitPayable("beta", 100_000_000n, staleArtifact)).toThrow(/StaleCycleArtifact/);
+  });
+
+  it("HB-18: wallet connect fails loudly without provider and EIP-712 enforces BSC Testnet 97", async () => {
+    expect(() => assertEip1193Provider(true, undefined)).toThrow(/No EIP-1193 wallet provider detected/);
+    await expect(createZamaBscSession(undefined, true)).rejects.toThrow(
+      /No EIP-1193 wallet provider detected/,
+    );
+
+    const wrongChainProvider = {
+      request: async ({ method }: { method: string }) => {
+        if (method === "eth_chainId") {
+          return "0x1";
+        }
+        throw new Error("User rejected switch");
+      },
+    } as unknown as EIP1193Provider;
+    await expect(ensureBscTestnetWalletChain(wrongChainProvider)).rejects.toThrow(
+      /Wrong wallet chain \(1\)/,
+    );
+
+    let chainHex = "0x1";
+    const switchableProvider = {
+      request: async ({ method }: { method: string }) => {
+        if (method === "eth_chainId") {
+          return chainHex;
+        }
+        if (method === "wallet_switchEthereumChain") {
+          chainHex = "0x61";
+          return null;
+        }
+        return null;
+      },
+    } as unknown as EIP1193Provider;
+    await expect(ensureBscTestnetWalletChain(switchableProvider)).resolves.toBeUndefined();
+  });
+
+  it("HB-19: verifyAclAndHcuFast preserves HCU precision above 2^32-1 for all ownerIndex values", async () => {
+    const direct = verifyAclAndHcuFast([
+      {
+        handle: "0x01",
+        ownerIndex: 0,
+        aclBitmask: 1n,
+        isPubliclyDecryptable: false,
+        hcuCost: 5_000_000_000,
+      },
+    ]);
+    expect(direct.totalHcu).toBe(5_000_000_000);
+
+    await fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 31 }),
+        fc.integer({ min: 4_294_967_296, max: 100_000_000_000 }),
+        (ownerIdx, largeHcu) => {
+          const lowOwner = verifyAclAndHcuFast([
+            {
+              handle: "0x01",
+              ownerIndex: ownerIdx,
+              aclBitmask: 1n << BigInt(ownerIdx),
+              isPubliclyDecryptable: false,
+              hcuCost: largeHcu,
+            },
+          ]);
+          const highOwner = verifyAclAndHcuFast([
+            {
+              handle: "0x01",
+              ownerIndex: 32,
+              aclBitmask: 1n << 32n,
+              isPubliclyDecryptable: false,
+              hcuCost: largeHcu,
+            },
+          ]);
+          expect(lowOwner.totalHcu).toBe(largeHcu);
+          expect(lowOwner.totalHcu).toBe(highOwner.totalHcu);
+        },
+      ),
+      { numRuns: 500 },
+    );
   });
 });

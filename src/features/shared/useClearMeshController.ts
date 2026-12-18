@@ -25,12 +25,8 @@ export function useClearMeshController() {
   const [theme, setTheme] = useState<ThemeMode>(() => readStoredTheme());
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [workspace, setWorkspace] = useState<ClearingWorkspaceState>(() => session.getState());
-  const [chainSnapshot, setChainSnapshot] = useState<BscChainSnapshot>(() =>
-    createInitialSnapshot(),
-  );
-  const [sdkStatus, setSdkStatus] = useState<ZamaSdkRuntimeStatus>(() =>
-    createInitialSdkStatus(),
-  );
+  const [chainSnapshot, setChainSnapshot] = useState<BscChainSnapshot>(createInitialSnapshot);
+  const [sdkStatus, setSdkStatus] = useState<ZamaSdkRuntimeStatus>(createInitialSdkStatus);
   const [actionError, setActionError] = useState<string | null>(null);
   const [isProbingRpc, setIsProbingRpc] = useState(true);
   const [isBootingSdk, setIsBootingSdk] = useState(false);
@@ -84,14 +80,19 @@ export function useClearMeshController() {
         targetAddr,
       );
     },
-    [
-      chain,
-      customContractAddr,
-    ],
+    [chain, customContractAddr],
   );
+
+  const cancelPendingEncryption = useCallback(() => {
+    encryptAbortRef.current?.abort();
+    encryptAbortRef.current = null;
+    encryptReqIdRef.current++;
+    setIsEncryptingPayable(false);
+  }, []);
 
   const probeCustomContract = useCallback(
     async (rawInput: string) => {
+      cancelPendingEncryption();
       setActionError(null);
       const trimmed = rawInput.trim();
       if (!trimmed) {
@@ -106,7 +107,7 @@ export function useClearMeshController() {
       setCustomContractAddr(trimmed);
       await refreshBscRpc(trimmed);
     },
-    [refreshBscRpc],
+    [cancelPendingEncryption, refreshBscRpc],
   );
 
   useEffect(() => {
@@ -126,6 +127,7 @@ export function useClearMeshController() {
 
   const runSessionMutation = useCallback(
     (mutator: (ctrl: ClearingSessionController) => ClearingWorkspaceState) => {
+      cancelPendingEncryption();
       setActionError(null);
       try {
         const next = mutator(session);
@@ -135,7 +137,7 @@ export function useClearMeshController() {
         setActionError(err instanceof Error ? err.message : "Operation rejected");
       }
     },
-    [session],
+    [cancelPendingEncryption, session],
   );
 
   const initializeZamaSdk = useCallback(
@@ -195,7 +197,14 @@ export function useClearMeshController() {
           },
           signal: controller.signal,
         });
-        if (reqId !== encryptReqIdRef.current || controller.signal.aborted) {
+        const latest = session.getState();
+        if (
+          reqId !== encryptReqIdRef.current ||
+          controller.signal.aborted ||
+          latest.cycleId !== curState.cycleId ||
+          latest.activeDeskId !== curState.activeDeskId ||
+          latest.cycleStatus !== "OPEN"
+        ) {
           return;
         }
         const next = session.submitPayable(creditorId, amount6, artifact);
@@ -211,45 +220,40 @@ export function useClearMeshController() {
         }
       }
     },
-    [
-      chain,
-      chainSnapshot.cUsdcMock.address,
-      customContractAddr,
-      session,
-    ],
+    [chain, chainSnapshot.cUsdcMock.address, customContractAddr, session],
   );
 
-  const revealVaultWithDecryptMode = useCallback(async () => {
-    setActionError(null);
-    try {
-      const target = customContractAddr ?? chainSnapshot.cUsdcMock.address;
-      const walletSigned = await chain.requestWalletEip712Permit(target);
-      setWorkspace(session.revealVaultBalance(walletSigned));
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Decrypt failed");
-    }
-  }, [
-    chain,
-    chainSnapshot.cUsdcMock.address,
-    customContractAddr,
-    session,
-  ]);
+  const runWalletPermitMutation = useCallback(
+    async (
+      apply: (ctrl: ClearingSessionController, walletSigned: boolean) => ClearingWorkspaceState,
+      errMsg: string,
+    ) => {
+      cancelPendingEncryption();
+      setActionError(null);
+      try {
+        const target = customContractAddr ?? chainSnapshot.cUsdcMock.address;
+        const walletSigned = await chain.requestWalletEip712Permit(target);
+        setWorkspace(apply(session, walletSigned));
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : errMsg);
+      }
+    },
+    [cancelPendingEncryption, chain, chainSnapshot.cUsdcMock.address, customContractAddr, session],
+  );
 
-  const decryptNetWithDecryptMode = useCallback(async () => {
-    setActionError(null);
-    try {
-      const target = customContractAddr ?? chainSnapshot.cUsdcMock.address;
-      const walletSigned = await chain.requestWalletEip712Permit(target);
-      setWorkspace(session.decryptActiveDeskNetPosition(walletSigned));
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Net position decrypt failed");
-    }
-  }, [
-    chain,
-    chainSnapshot.cUsdcMock.address,
-    customContractAddr,
-    session,
-  ]);
+  const revealVaultWithDecryptMode = useCallback(
+    () => runWalletPermitMutation((s, signed) => s.revealVaultBalance(signed), "Decrypt failed"),
+    [runWalletPermitMutation],
+  );
+
+  const decryptNetWithDecryptMode = useCallback(
+    () =>
+      runWalletPermitMutation(
+        (s, signed) => s.decryptActiveDeskNetPosition(signed),
+        "Net position decrypt failed",
+      ),
+    [runWalletPermitMutation],
+  );
 
   const toggleTheme = useCallback(() => {
     setTheme((prev) => (prev === "light" ? "dark" : "light"));

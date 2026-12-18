@@ -19,6 +19,8 @@ import {
 } from "../adapters/clearinghouseAbi";
 
 export interface PayableProofArtifact {
+  readonly boundCycleId: number;
+  readonly boundDebtorAddress: `0x${string}`;
   readonly externalHandle: `0x${string}`;
   readonly inputProofPreview: `0x${string}`;
   readonly inputProofBytes: number;
