@@ -54,8 +54,8 @@ function assertSecurityHeaders(headers) {
   if (!csp.includes("worker-src 'self' blob:") || !csp.includes("'wasm-unsafe-eval'")) {
     throw new Error(`CSP missing worker-src blob or wasm-unsafe-eval: ${csp}`);
   }
-  if (csp.includes("'unsafe-eval'") || /script-src[^;]*'unsafe-inline'/.test(csp)) {
-    throw new Error(`CSP script-src forbids unsafe-eval/inline: ${csp}`);
+  if (csp.includes("'unsafe-eval'") || csp.includes("'unsafe-inline'")) {
+    throw new Error(`CSP forbids unsafe-eval and unsafe-inline: ${csp}`);
   }
   if (/connect-src[^;]*\*/.test(csp) || !csp.includes("frame-ancestors 'none'")) {
     throw new Error(`CSP connect-src wildcard or missing frame-ancestors: ${csp}`);
@@ -77,13 +77,7 @@ async function checkLayoutGeometry(page, contextName) {
       return style.display !== "none" && style.visibility !== "hidden" && rect.width > 0;
     });
     const tinyControls = interactive
-      .filter((el) => {
-        const tag = el.tagName.toLowerCase();
-        if (tag === "a") {
-          return false;
-        }
-        return el.getBoundingClientRect().height < 43.5;
-      })
+      .filter((el) => el.getBoundingClientRect().height < 43.5)
       .map((el) => `${el.tagName}:${el.textContent?.trim() ?? ""}:${el.getBoundingClientRect().height}`);
     return {
       docOverflow,
@@ -130,6 +124,7 @@ async function main() {
     const consoleErrors = [];
     const pageErrors = [];
     const cspErrors = [];
+    const httpErrors = [];
     page.on("console", (msg) => {
       if (msg.type() === "error") {
         consoleErrors.push(msg.text());
@@ -138,6 +133,11 @@ async function main() {
     page.on("pageerror", (err) => pageErrors.push(err.message));
     page.on("securitypolicyviolation", (ev) => {
       cspErrors.push(`${ev.violatedDirective}:${ev.blockedURI}`);
+    });
+    page.on("response", (res) => {
+      if (res.url().startsWith(BASE_URL) && res.status() >= 400) {
+        httpErrors.push(`${res.status()}:${res.url()}`);
+      }
     });
 
     await page.goto(BASE_URL, { waitUntil: "networkidle" });
@@ -165,11 +165,12 @@ async function main() {
     }
 
     await page.getByRole("button", { name: "Boot Zama SDK (Read-only)" }).click();
+    await page.getByRole("button", { name: /Re-probe 97/i }).click();
     await page.waitForFunction(
-      () => document.body.innerText.includes("Ready (readonly-viem)"),
+      () => document.body.innerText.includes("Ready (readonly-viem)") && document.body.innerText.includes("LIVE · #"),
       { timeout: 15_000 },
     );
-    console.info("[E2E] @zama-fhe/sdk bscTestnet + web() initialized cleanly in browser");
+    console.info("[E2E] @zama-fhe/sdk bscTestnet + concurrent RPC Re-probe 97 verified (HB-9)");
 
     await page.getByRole("button", { name: "Zeroize RAM", exact: true }).click();
     const hiddenText = await page.getByTestId("vault-cusdt-balance").innerText();
@@ -177,8 +178,9 @@ async function main() {
       throw new Error(`Expected masked balance after Zeroize RAM, got: ${hiddenText}`);
     }
 
-    // Switch to Dark Mode + open Cmd/Ctrl+K Palette -> navigate to Payables Desk
+    // Switch to Dark Mode + focus input + Cmd/Ctrl+K capture -> navigate to Payables Desk
     await page.getByRole("button", { name: "Switch to dark mode" }).click();
+    await page.locator("input").first().focus();
     await page.keyboard.press("Control+k");
     await page.getByRole("dialog", { name: "ClearMesh Command Palette" }).waitFor();
     await page.getByRole("button", { name: /Open Encrypted Payables Desk/i }).click();
@@ -235,9 +237,9 @@ async function main() {
       }
     }
 
-    if (consoleErrors.length > 0 || pageErrors.length > 0 || cspErrors.length > 0) {
+    if (consoleErrors.length > 0 || pageErrors.length > 0 || cspErrors.length > 0 || httpErrors.length > 0) {
       throw new Error(
-        `Runtime errors detected: console=${JSON.stringify(consoleErrors)} page=${JSON.stringify(pageErrors)} csp=${JSON.stringify(cspErrors)}`,
+        `Runtime errors detected: console=${JSON.stringify(consoleErrors)} page=${JSON.stringify(pageErrors)} csp=${JSON.stringify(cspErrors)} http=${JSON.stringify(httpErrors)}`,
       );
     }
 

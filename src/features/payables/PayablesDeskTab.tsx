@@ -52,7 +52,7 @@ export default function PayablesDeskTab({
         <section className="cm-panel space-y-4 p-5 lg:col-span-5">
           <div>
             <h2 className="text-xl font-semibold">Submit Encrypted Payable</h2>
-            <p className="mt-1 text-sm" style={{ color: "var(--cm-muted)" }}>
+            <p className="cm-muted mt-1 text-sm">
               Debtor <span className="font-medium">{activeDesk.label}</span> encrypts an{" "}
               <span className="hash-code">externalEuint64</span> obligation in O(1) HCU.
             </p>
@@ -84,16 +84,7 @@ export default function PayablesDeskTab({
           </label>
 
           {formErr && (
-            <div
-              className="rounded border px-3 py-2 text-sm"
-              style={{
-                backgroundColor: "var(--cm-err-soft)",
-                borderColor: "var(--cm-err)",
-                color: "var(--cm-err)",
-              }}
-            >
-              {formErr}
-            </div>
+            <div className="cm-pill-err rounded border px-3 py-2 text-sm">{formErr}</div>
           )}
 
           <button
@@ -109,9 +100,7 @@ export default function PayablesDeskTab({
           <div className="cm-subpanel space-y-3 p-4">
             <div className="flex items-center justify-between text-xs font-semibold">
               <span>HCU Transaction Budget (vs 5M Soft Cap)</span>
-              <span className="tabular-num" style={{ color: "var(--cm-ok)" }}>
-                O(1) Constant
-              </span>
+              <span className="cm-ok tabular-num">O(1) Constant</span>
             </div>
 
             <div>
@@ -121,18 +110,12 @@ export default function PayablesDeskTab({
                   {workspace.hcuBudget.perPayableHcu.toLocaleString("en-US")} HCU ({hcuRatioPct}%)
                 </span>
               </div>
-              <div
-                className="mt-1 h-2 w-full rounded"
-                style={{ backgroundColor: "var(--cm-border)" }}
-              >
-                <div
-                  className="h-2 rounded"
-                  style={{
-                    width: `${Math.max(4, hcuRatioPct)}%`,
-                    backgroundColor: "var(--cm-accent)",
-                  }}
-                />
-              </div>
+              <progress
+                className="cm-progress cm-progress-accent mt-1"
+                value={Math.max(4, hcuRatioPct)}
+                max={100}
+                aria-label="Per payable HCU budget usage"
+              />
             </div>
 
             <div>
@@ -142,39 +125,27 @@ export default function PayablesDeskTab({
                   {workspace.hcuBudget.closeCycleHcu.toLocaleString("en-US")} HCU ({closeRatioPct}%)
                 </span>
               </div>
-              <div
-                className="mt-1 h-2 w-full rounded"
-                style={{ backgroundColor: "var(--cm-border)" }}
-              >
-                <div
-                  className="h-2 rounded"
-                  style={{
-                    width: `${Math.max(6, closeRatioPct)}%`,
-                    backgroundColor: "var(--cm-ok)",
-                  }}
-                />
-              </div>
+              <progress
+                className="cm-progress cm-progress-ok mt-1"
+                value={Math.max(6, closeRatioPct)}
+                max={100}
+                aria-label="Close cycle HCU budget usage"
+              />
             </div>
 
             <div>
-              <div className="flex justify-between text-xs tabular-num">
-                <span style={{ color: "var(--cm-warn)" }}>Naive O(N^2) Matrix Baseline</span>
-                <span style={{ color: "var(--cm-warn)" }}>
+              <div className="cm-warn flex justify-between text-xs tabular-num">
+                <span>Naive O(N^2) Matrix Baseline</span>
+                <span>
                   {workspace.hcuBudget.naiveMatrixHcu.toLocaleString("en-US")} HCU ({naivePct}%)
                 </span>
               </div>
-              <div
-                className="mt-1 h-2 w-full rounded"
-                style={{ backgroundColor: "var(--cm-border)" }}
-              >
-                <div
-                  className="h-2 rounded"
-                  style={{
-                    width: `${Math.max(8, naivePct)}%`,
-                    backgroundColor: "var(--cm-warn)",
-                  }}
-                />
-              </div>
+              <progress
+                className="cm-progress cm-progress-warn mt-1"
+                value={Math.max(8, naivePct)}
+                max={100}
+                aria-label="Naive matrix HCU comparison"
+              />
             </div>
           </div>
         </section>
@@ -183,15 +154,12 @@ export default function PayablesDeskTab({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-xl font-semibold">Anonymous Ciphertext Commitment Graph</h2>
-              <p className="text-xs" style={{ color: "var(--cm-muted)" }}>
+              <p className="cm-muted text-xs">
                 Public chain state exposes only ciphertext handles (0x...) — zero bilateral amounts.
               </p>
             </div>
-            <span
-              className="inline-flex items-center gap-1.5 rounded border px-2.5 py-1 text-xs font-medium tabular-num"
-              style={{ borderColor: "var(--cm-border)" }}
-            >
-              <Lock className="h-3.5 w-3.5" style={{ color: "var(--cm-accent)" }} />
+            <span className="cm-border inline-flex items-center gap-1.5 rounded border px-2.5 py-1 text-xs font-medium tabular-num">
+              <Lock className="cm-accent h-3.5 w-3.5" />
               <span>{workspace.commitments.length} Encrypted Edges</span>
             </span>
           </div>
@@ -205,25 +173,19 @@ export default function PayablesDeskTab({
                   <th className="py-2 pr-3 font-medium">Creditor</th>
                   <th className="py-2 pr-3 font-medium">Ciphertext Handle (euint64)</th>
                   <th className="py-2 pr-3 font-medium">Amount Visibility</th>
-                  <th className="py-2 font-medium text-right">HCU</th>
+                  <th className="py-2 text-right font-medium">HCU</th>
                 </tr>
               </thead>
               <tbody>
                 {workspace.commitments.map((edge) => (
-                  <tr
-                    key={edge.id}
-                    className="border-b"
-                    style={{ borderColor: "var(--cm-border)" }}
-                  >
+                  <tr key={edge.id} className="cm-border border-b">
                     <td className="py-2.5 pr-3 tabular-num">{edge.index + 1}</td>
                     <td className="py-2.5 pr-3 font-medium">{edge.debtorLabel.split(" ")[1]}</td>
                     <td className="py-2.5 pr-3 font-medium">{edge.creditorLabel.split(" ")[1]}</td>
                     <td className="hash-code py-2.5 pr-3">
                       {edge.ciphertextHandle.slice(0, 12)}...{edge.ciphertextHandle.slice(-6)}
                     </td>
-                    <td className="py-2.5 pr-3" style={{ color: "var(--cm-muted)" }}>
-                      SEALED (0x ciphertext)
-                    </td>
+                    <td className="cm-muted py-2.5 pr-3">SEALED (0x ciphertext)</td>
                     <td className="py-2.5 text-right tabular-num">
                       {edge.hcuCost.toLocaleString("en-US")}
                     </td>

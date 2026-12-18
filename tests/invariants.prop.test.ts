@@ -168,7 +168,7 @@ describe("ClearMesh Math & FHE Invariants (IMP-1..7, IMP-12, HB-1, HB-3)", () =>
           const naive = verifyAclAndHcuNaive(rawLogs, aclParticipants);
           const fast = verifyAclAndHcuFast(entries);
           const owners = new Uint8Array(entries.map((e) => e.ownerIndex));
-          const masks = new Uint32Array(entries.map((e) => e.aclBitmask));
+          const masks = new Uint32Array(entries.map((e) => Number(e.aclBitmask)));
           const pubFlags = new Uint8Array(entries.map((e) => (e.isPubliclyDecryptable ? 1 : 0)));
           const hcus = new Uint32Array(entries.map((e) => e.hcuCost));
           const kernel = verifyIndexedAclKernel(owners, masks, pubFlags, hcus);
@@ -233,5 +233,57 @@ describe("ClearMesh Math & FHE Invariants (IMP-1..7, IMP-12, HB-1, HB-3)", () =>
     expect(() =>
       solveMultilateralNettingFast(["0xA", "0xB"], [{ from: "0xA", to: "0xA", amount6: 1n }]),
     ).toThrow(/Self-obligation/);
+  });
+
+  it("HB-7: multi-debtor totalDeficit exceeding MAX_UINT64 never wraps around", async () => {
+    const parts = PARTICIPANT_POOL.slice(0, 4);
+    await fc.assert(
+      fc.property(
+        fc.bigInt({ min: MAX_UINT64 / 2n + 2n, max: MAX_UINT64 }),
+        fc.bigInt({ min: MAX_UINT64 / 2n + 2n, max: MAX_UINT64 }),
+        (d1, d2) => {
+          const edges: RawPayableEdge[] = [
+            { from: parts[0]!, to: parts[2]!, amount6: d1 },
+            { from: parts[1]!, to: parts[3]!, amount6: d2 },
+          ];
+          const res = solveMultilateralNettingFast(parts, edges);
+          expect(res.overflowRejectedCount).toBe(0);
+          expect(res.conservationResidual6).toBe(0n);
+          expect(res.totalDeficit6).toBe(d1 + d2);
+          expect(res.totalSurplus6).toBe(res.totalDeficit6);
+          expect(res.totalDeficit6).toBeGreaterThan(MAX_UINT64);
+        },
+      ),
+      { numRuns: 500 },
+    );
+  });
+
+  it("HB-10: BigInt ACL verifier handles ownerIndex 31..63 safely without 32-bit shift truncation", async () => {
+    await fc.assert(
+      fc.property(
+        fc.integer({ min: 31, max: 63 }),
+        fc.integer({ min: 0, max: 63 }),
+        fc.boolean(),
+        (ownerIndex, leakIdx, isPublic) => {
+          const mask = leakIdx === ownerIndex ? 1n << BigInt(ownerIndex) : (1n << BigInt(ownerIndex)) | (1n << BigInt(leakIdx));
+          const summary = verifyAclAndHcuFast([
+            {
+              handle: `0x${ownerIndex.toString(16).padStart(64, "0")}`,
+              ownerIndex,
+              aclBitmask: mask,
+              isPubliclyDecryptable: isPublic,
+              hcuCost: HCU_SUBMIT_PAYABLE_BASE,
+            },
+          ]);
+          expect(summary.violationCount).toBe(leakIdx === ownerIndex ? 0 : 1);
+          expect(summary.publicLeakCount).toBe(isPublic ? 1 : 0);
+          expect(summary.isolatedCount).toBe(leakIdx === ownerIndex && !isPublic ? 1 : 0);
+        },
+      ),
+      { numRuns: 500 },
+    );
+    expect(() =>
+      verifyIndexedAclKernel(new Uint8Array([32]), new Uint32Array([1]), new Uint8Array([0]), new Uint32Array([1])),
+    ).toThrow(/ownerIndex < 32/);
   });
 });

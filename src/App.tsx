@@ -9,11 +9,7 @@ const AtomicSettlementTab = lazy(() => import("./features/settlement/AtomicSettl
 const CommandPalette = lazy(() => import("./features/layout/CommandPalette"));
 
 function TabFallback() {
-  return (
-    <div className="cm-panel p-6 text-sm" style={{ color: "var(--cm-muted)" }}>
-      Loading clearing module...
-    </div>
-  );
+  return <div className="cm-panel cm-muted p-6 text-sm">Loading clearing module...</div>;
 }
 
 export default function App() {
@@ -34,15 +30,9 @@ export default function App() {
       />
 
       <main className="mx-auto max-w-7xl space-y-4 px-4 py-5">
-        <div
-          className="no-print flex flex-wrap items-center justify-between gap-2 rounded border px-3.5 py-2 text-xs"
-          style={{
-            backgroundColor: "var(--cm-surface)",
-            borderColor: "var(--cm-border)",
-          }}
-        >
+        <div className="cm-panel no-print flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 text-xs">
           <span data-testid="status-banner">{ctrl.workspace.lastActionMessage}</span>
-          <span className="tabular-num" style={{ color: "var(--cm-muted)" }}>
+          <span className="cm-muted tabular-num">
             Zeroizes: {ctrl.workspace.zeroizeCount} · Per-Payable HCU:{" "}
             {ctrl.workspace.hcuBudget.perPayableHcu.toLocaleString("en-US")}
           </span>
@@ -51,12 +41,7 @@ export default function App() {
         {ctrl.actionError && (
           <div
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-2 rounded border px-4 py-3 text-sm"
-            style={{
-              backgroundColor: "var(--cm-err-soft)",
-              borderColor: "var(--cm-err)",
-              color: "var(--cm-err)",
-            }}
+            className="cm-pill-err flex flex-wrap items-center justify-between gap-2 rounded border px-4 py-3 text-sm"
           >
             <span>{ctrl.actionError}</span>
             <button

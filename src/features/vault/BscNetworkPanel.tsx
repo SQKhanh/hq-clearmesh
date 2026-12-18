@@ -25,7 +25,7 @@ export function BscNetworkPanel({
       <div className="flex items-center justify-between gap-2">
         <div>
           <h2 className="text-xl font-semibold">BSC Testnet 97 &amp; Zama SDK</h2>
-          <p className="text-xs" style={{ color: "var(--cm-muted)" }}>
+          <p className="cm-muted text-xs">
             Live RPC &amp; @zama-fhe/sdk bscTestnet preset verification
           </p>
         </div>
@@ -40,21 +40,27 @@ export function BscNetworkPanel({
         </button>
       </div>
 
-      <div className="cm-subpanel space-y-2 p-3 text-xs">
-        <div className="flex items-center justify-between gap-2">
-          <span style={{ color: "var(--cm-muted)" }}>RPC Status / Block</span>
-          <span className="tabular-num font-medium">
+      <div className="cm-subpanel space-y-1.5 p-3 text-xs">
+        <div className="flex items-center justify-between gap-2 py-1">
+          <span className="cm-muted">RPC Status / Block</span>
+          <span
+            className={`${chainSnapshot.status === "error" ? "cm-err" : ""} tabular-num font-medium`}
+          >
             {chainSnapshot.status.toUpperCase()} · #{chainSnapshot.blockNumber ?? "pending"}
           </span>
         </div>
+        {chainSnapshot.errorMessage && (
+          <div className="cm-pill-err rounded border px-2 py-1 text-xs">
+            {chainSnapshot.errorMessage}
+          </div>
+        )}
         <div className="flex items-center justify-between gap-2">
-          <span style={{ color: "var(--cm-muted)" }}>cUSDCMock (6 dec)</span>
+          <span className="cm-muted">cUSDCMock (6 dec)</span>
           <a
             href={bscScanAddressUrl(chainSnapshot.cUsdcMock.address)}
             target="_blank"
             rel="noreferrer"
-            className="hash-code inline-flex items-center gap-1 underline"
-            style={{ color: "var(--cm-accent)" }}
+            className="hash-code cm-accent inline-flex min-h-11 items-center gap-1 underline"
           >
             <span>
               {chainSnapshot.cUsdcMock.address.slice(0, 8)}...
@@ -63,20 +69,19 @@ export function BscNetworkPanel({
             <ExternalLink className="h-3 w-3" />
           </a>
         </div>
-        <div className="flex items-center justify-between gap-2">
-          <span style={{ color: "var(--cm-muted)" }}>On-chain Token Metadata</span>
+        <div className="flex items-center justify-between gap-2 py-1">
+          <span className="cm-muted">On-chain Token Metadata</span>
           <span className="tabular-num font-medium">
             {chainSnapshot.cUsdcMock.symbol} ({chainSnapshot.cUsdcMock.decimals ?? "?"} dec)
           </span>
         </div>
         <div className="flex items-center justify-between gap-2">
-          <span style={{ color: "var(--cm-muted)" }}>Wrappers Registry</span>
+          <span className="cm-muted">Wrappers Registry</span>
           <a
             href={bscScanAddressUrl(chainSnapshot.registry.address)}
             target="_blank"
             rel="noreferrer"
-            className="hash-code inline-flex items-center gap-1 underline"
-            style={{ color: "var(--cm-accent)" }}
+            className="hash-code cm-accent inline-flex min-h-11 items-center gap-1 underline"
           >
             <span>
               {chainSnapshot.registry.address.slice(0, 8)}...
@@ -85,8 +90,8 @@ export function BscNetworkPanel({
             <ExternalLink className="h-3 w-3" />
           </a>
         </div>
-        <div className="flex items-center justify-between gap-2">
-          <span style={{ color: "var(--cm-muted)" }}>Registry Pairs / Code</span>
+        <div className="flex items-center justify-between gap-2 py-1">
+          <span className="cm-muted">Registry Pairs / Code</span>
           <span className="tabular-num font-medium">
             {chainSnapshot.registry.deployed ? "Verified" : "Pending"} (
             {chainSnapshot.registry.pairCount ?? "—"} pairs)
@@ -96,35 +101,33 @@ export function BscNetworkPanel({
 
       <div className="cm-subpanel space-y-2 p-3 text-xs">
         <div className="flex items-center gap-1.5 font-semibold">
-          <ShieldCheck className="h-4 w-4" style={{ color: "var(--cm-accent)" }} />
+          <ShieldCheck className="cm-accent h-4 w-4" />
           <span>@zama-fhe/sdk bscTestnet + web()</span>
         </div>
         <div className="flex justify-between gap-2">
-          <span style={{ color: "var(--cm-muted)" }}>Gateway / Relayer</span>
+          <span className="cm-muted">Gateway / Relayer</span>
           <span className="hash-code">
             {chainSnapshot.zamaPreset.gatewayChainId} · relayer.testnet.zama.org
           </span>
         </div>
         <div className="flex justify-between gap-2">
-          <span style={{ color: "var(--cm-muted)" }}>ACL Contract</span>
+          <span className="cm-muted">ACL Contract</span>
           <span className="hash-code">
             {chainSnapshot.zamaPreset.aclContractAddress.slice(0, 10)}...
             {chainSnapshot.zamaPreset.aclContractAddress.slice(-6)}
           </span>
         </div>
         <div className="flex justify-between gap-2">
-          <span style={{ color: "var(--cm-muted)" }}>KMS Verifier</span>
+          <span className="cm-muted">KMS Verifier</span>
           <span className="hash-code">
             {chainSnapshot.zamaPreset.kmsContractAddress.slice(0, 10)}...
             {chainSnapshot.zamaPreset.kmsContractAddress.slice(-6)}
           </span>
         </div>
         <div className="flex justify-between gap-2">
-          <span style={{ color: "var(--cm-muted)" }}>Runtime Session</span>
+          <span className="cm-muted">Runtime Session</span>
           <span className="inline-flex items-center gap-1 font-medium">
-            {sdkStatus.initialized && (
-              <CheckCircle2 className="h-3.5 w-3.5" style={{ color: "var(--cm-ok)" }} />
-            )}
+            {sdkStatus.initialized && <CheckCircle2 className="cm-ok h-3.5 w-3.5" />}
             <span>{sdkStatus.initialized ? `Ready (${sdkStatus.mode})` : "Idle (Lazy)"}</span>
           </span>
         </div>

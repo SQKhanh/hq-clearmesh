@@ -120,23 +120,22 @@ export default function CommandPalette({
       role="dialog"
       aria-modal="true"
       aria-label="ClearMesh Command Palette"
-      className="fixed inset-0 z-50 flex items-start justify-center p-4 pt-20"
-      style={{ backgroundColor: "rgba(15, 23, 42, 0.55)" }}
+      className="cm-backdrop fixed inset-0 z-50 flex items-start justify-center p-4 pt-20"
       onClick={onClose}
     >
       <div
         className="cm-panel w-full max-w-xl p-4"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-2 border-b pb-3" style={{ borderColor: "var(--cm-border)" }}>
-          <Search className="h-4 w-4" style={{ color: "var(--cm-muted)" }} />
+        <div className="cm-border flex items-center gap-2 border-b pb-3">
+          <Search className="cm-muted h-4 w-4 shrink-0" />
           <input
             type="text"
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Type a command or tab name..."
-            className="w-full bg-transparent text-sm focus:outline-none"
+            className="min-h-11 w-full bg-transparent px-1 text-sm focus:outline-none"
           />
           <button
             type="button"
@@ -157,22 +156,15 @@ export default function CommandPalette({
                   cmd.run();
                   onClose();
                 }}
-                className="flex min-h-[44px] w-full flex-col items-start justify-center rounded px-3 py-2 text-left hover:opacity-90"
-                style={{
-                  backgroundColor: "var(--cm-surface-2)",
-                }}
+                className="cm-subpanel flex min-h-[44px] w-full flex-col items-start justify-center px-3 py-2 text-left hover:opacity-90"
               >
                 <span className="text-sm font-medium">{cmd.label}</span>
-                <span className="text-xs" style={{ color: "var(--cm-muted)" }}>
-                  {cmd.hint}
-                </span>
+                <span className="cm-muted text-xs">{cmd.hint}</span>
               </button>
             </li>
           ))}
           {filtered.length === 0 && (
-            <li className="py-6 text-center text-sm" style={{ color: "var(--cm-muted)" }}>
-              No matching command
-            </li>
+            <li className="cm-muted py-6 text-center text-sm">No matching command</li>
           )}
         </ul>
       </div>

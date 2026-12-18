@@ -21,6 +21,7 @@ interface IClearMeshClearinghouse {
         uint48 submissionDeadline;
         CycleState state;
         ebool solventAuditHandle;
+        ebool deficitOverflow;
         address[] participants;
     }
 
@@ -28,6 +29,7 @@ interface IClearMeshClearinghouse {
         address debtor;
         address creditor;
         bytes32 handle;
+        ebool accepted;
     }
 
     struct NetPosition {

@@ -126,17 +126,13 @@ export function CapitalEfficiencyCanvas({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <span style={{ color: "var(--cm-muted)" }}>
+        <span className="cm-muted">
           Gross Volume:{" "}
-          <strong className="tabular-num" style={{ color: "var(--cm-ink)" }}>
-            {formatMicroUsdt(grossVolume6)} cUSDT
-          </strong>{" "}
-          vs Net Liquidity:{" "}
-          <strong className="tabular-num" style={{ color: "var(--cm-accent)" }}>
-            {formatMicroUsdt(netLiquidity6)} cUSDT
-          </strong>
+          <strong className="cm-ink tabular-num">{formatMicroUsdt(grossVolume6)} cUSDT</strong> vs
+          Net Liquidity:{" "}
+          <strong className="cm-accent tabular-num">{formatMicroUsdt(netLiquidity6)} cUSDT</strong>
         </span>
-        <span className="tabular-num font-semibold" style={{ color: "var(--cm-ok)" }}>
+        <span className="cm-ok tabular-num font-semibold">
           {multiplier.toFixed(2)}x Capital Efficiency
         </span>
       </div>
@@ -144,8 +140,7 @@ export function CapitalEfficiencyCanvas({
       <canvas
         ref={canvasRef}
         aria-label="Capital efficiency gross vs net bar chart"
-        className="h-60 w-full rounded border"
-        style={{ borderColor: "var(--cm-border)" }}
+        className="cm-border h-60 w-full rounded border"
         onMouseMove={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
           const x = e.clientX - rect.left - 56;

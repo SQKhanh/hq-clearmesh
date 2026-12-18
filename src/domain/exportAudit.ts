@@ -7,6 +7,8 @@ const FORMULA_TRIGGER_CHARS = new Set([
   "@",
   "\t",
   "\r",
+  "\v",
+  "\f",
 ]);
 const FORBIDDEN_PROTO_KEYS = new Set([
   "__proto__",
@@ -14,17 +16,21 @@ const FORBIDDEN_PROTO_KEYS = new Set([
   "prototype",
 ]);
 
+function isIgnorableLeadingPad(ch: string, code: number): boolean {
+  return ch === " " || code === 0x0b || code === 0x0c || code === 0x00a0 || code === 0xfeff;
+}
+
 function hasLeadingFormulaTrigger(raw: string): boolean {
   for (let i = 0; i < raw.length; i++) {
     const ch = raw[i]!;
     const code = ch.charCodeAt(0);
-    if (ch === " " || code === 0x0b || code === 0xfeff) {
-      if (FORMULA_TRIGGER_CHARS.has(ch)) {
-        return true;
-      }
+    if (FORMULA_TRIGGER_CHARS.has(ch)) {
+      return true;
+    }
+    if (isIgnorableLeadingPad(ch, code)) {
       continue;
     }
-    return FORMULA_TRIGGER_CHARS.has(ch);
+    return false;
   }
   return false;
 }
@@ -34,7 +40,15 @@ function stripControlChars(raw: string): string {
   for (let i = 0; i < raw.length; i++) {
     const ch = raw[i]!;
     const code = ch.charCodeAt(0);
-    if (code === 0x0b || code === 0xfeff || ch === "\t" || ch === "\r" || ch === "\n") {
+    if (
+      code === 0x0b ||
+      code === 0x0c ||
+      code === 0x00a0 ||
+      code === 0xfeff ||
+      ch === "\t" ||
+      ch === "\r" ||
+      ch === "\n"
+    ) {
       out += " ";
     } else {
       out += ch;

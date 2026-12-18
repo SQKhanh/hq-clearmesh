@@ -51,64 +51,46 @@ export function HeaderBar({
     (d) => d.id === workspace.activeDeskId,
   );
 
+  const chainPillClass = chainSnapshot.status === "live"
+    ? "cm-pill-ok"
+    : chainSnapshot.status === "error"
+      ? "cm-pill-err"
+      : "cm-pill-warn";
+
+  const chainLabel = chainSnapshot.status === "live"
+    ? `BSC Testnet 97 · #${chainSnapshot.blockNumber ?? "—"}`
+    : chainSnapshot.status === "error"
+      ? `Chain Mismatch (${chainSnapshot.chainId} != 97)`
+      : chainSnapshot.status === "loading"
+        ? "BSC Testnet 97 · Syncing"
+        : "BSC Testnet 97 · Offline";
+
   return (
-    <header
-      className="no-print border-b"
-      style={{
-        backgroundColor: "var(--cm-surface)",
-        borderColor: "var(--cm-border)",
-      }}
-    >
+    <header className="cm-header no-print border-b">
       <div className="mx-auto max-w-7xl px-4 py-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div
-              className="flex h-10 w-10 items-center justify-center rounded border font-bold"
-              style={{
-                backgroundColor: "var(--cm-accent)",
-                borderColor: "var(--cm-accent)",
-                color: "var(--cm-accent-ink)",
-              }}
-            >
+            <div className="cm-logo flex h-10 w-10 items-center justify-center rounded border font-bold">
               CM
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-2xl font-semibold tracking-tight">ClearMesh</h1>
-                <span
-                  className="rounded border px-2 py-0.5 text-xs font-medium tabular-num"
-                  style={{
-                    backgroundColor: "var(--cm-accent-soft)",
-                    borderColor: "var(--cm-accent)",
-                    color: "var(--cm-accent)",
-                  }}
-                >
+                <span className="cm-pill-accent rounded border px-2 py-0.5 text-xs font-medium tabular-num">
                   Cycle #{workspace.cycleId} {workspace.cycleStatus}
                 </span>
-                <span
-                  className="rounded border px-2 py-0.5 text-xs font-medium tabular-num"
-                  style={{
-                    backgroundColor:
-                      chainSnapshot.status === "live" ? "var(--cm-ok-soft)" : "var(--cm-warn-soft)",
-                    borderColor: "var(--cm-border)",
-                    color: chainSnapshot.status === "live" ? "var(--cm-ok)" : "var(--cm-warn)",
-                  }}
-                >
-                  {chainSnapshot.status === "live"
-                    ? `BSC Testnet 97 · #${chainSnapshot.blockNumber ?? "—"}`
-                    : chainSnapshot.status === "loading"
-                      ? "BSC Testnet 97 · Syncing"
-                      : "BSC Testnet 97 · Offline"}
+                <span className={`${chainPillClass} rounded border px-2 py-0.5 text-xs font-medium tabular-num`}>
+                  {chainLabel}
                 </span>
               </div>
-              <p className="text-xs" style={{ color: "var(--cm-muted)" }}>
+              <p className="cm-muted text-xs">
                 Confidential Multilateral Netting for ERC-7984 cUSDT on BNB Smart Chain
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-2 text-xs" style={{ color: "var(--cm-muted)" }}>
+            <label className="cm-muted flex items-center gap-2 text-xs">
               <span>Active Desk</span>
               <select
                 aria-label="Active clearing desk"
@@ -128,10 +110,7 @@ export function HeaderBar({
               type="button"
               onClick={onZeroizeRam}
               title="Wipe decrypted permits & transport keys from RAM"
-              className="cm-btn-ghost inline-flex items-center gap-1.5 px-3 text-xs font-medium"
-              style={{
-                color: workspace.ramMaterialActive ? "var(--cm-err)" : "var(--cm-ink)",
-              }}
+              className={`${workspace.ramMaterialActive ? "cm-err" : "cm-ink"} cm-btn-ghost inline-flex items-center gap-1.5 px-3 text-xs font-medium`}
             >
               {workspace.ramMaterialActive ? (
                 <ShieldAlert className="h-4 w-4" />
@@ -170,28 +149,16 @@ export function HeaderBar({
                 key={tab.id}
                 type="button"
                 onClick={() => onSelectTab(tab.id)}
-                className="min-h-[44px] rounded border px-3.5 py-2 text-sm font-medium"
-                style={{
-                  backgroundColor: active ? "var(--cm-accent)" : "var(--cm-surface)",
-                  borderColor: active ? "var(--cm-accent)" : "var(--cm-border)",
-                  color: active ? "var(--cm-accent-ink)" : "var(--cm-ink)",
-                }}
+                className={`${active ? "cm-tab-active" : "cm-tab-idle"} min-h-[44px] rounded border px-3.5 py-2 text-sm font-medium`}
               >
                 {tab.label}
               </button>
             );
           })}
           {activeDesk && (
-            <div
-              className="ml-auto hidden items-center rounded border px-3 text-xs lg:flex"
-              style={{
-                backgroundColor: "var(--cm-surface-2)",
-                borderColor: "var(--cm-border)",
-                color: "var(--cm-muted)",
-              }}
-            >
+            <div className="cm-subpanel cm-muted ml-auto hidden items-center px-3 text-xs lg:flex">
               <span>Signer:&nbsp;</span>
-              <span className="hash-code font-medium" style={{ color: "var(--cm-ink)" }}>
+              <span className="hash-code cm-ink font-medium">
                 {activeDesk.address.slice(0, 8)}...{activeDesk.address.slice(-4)}
               </span>
             </div>

@@ -9,14 +9,15 @@ import {
   sanitizeCsvCell,
 } from "../src/domain/exportAudit";
 import { isBufferZeroed, zeroizeUint8Array } from "../src/adapters/storageAdapter";
+import { evaluateChainSnapshot } from "../src/adapters/bscTestnetRpc";
 import type { AuditCertificate } from "../src/domain/types";
 
-describe("ClearMesh Security & Export Property Tests (IMP-8..11, HB-2, HB-6)", () => {
-  it("IMP-8 & HB-2: CSV formula injection (including leading whitespace/tab/BOM) neutralized", async () => {
+describe("ClearMesh Security & Export Property Tests (IMP-8..11, HB-2, HB-6, HB-9, HB-10)", () => {
+  it("IMP-8 & HB-2 & HB-10: CSV formula injection (incl. formfeed/NBSP/tab/BOM) neutralized", async () => {
     await fc.assert(
       fc.property(
-        fc.constantFrom("", " ", "  ", "\u000b", "\ufeff"),
-        fc.constantFrom("=", "+", "-", "@", "\t", "\r"),
+        fc.constantFrom("", " ", "  ", "\u000b", "\u000c", "\u00a0", "\ufeff"),
+        fc.constantFrom("=", "+", "-", "@", "\t", "\r", "\u000b", "\u000c"),
         fc.string({ minLength: 1, maxLength: 40 }),
         (prefix, trigger, body) => {
           const payload = `${prefix}${trigger}${body}`;
@@ -92,5 +93,33 @@ describe("ClearMesh Security & Export Property Tests (IMP-8..11, HB-2, HB-6)", (
     expect(md).toContain("# ClearMesh Clearing Certificate");
     const json = buildCertificateJson(cert);
     expect(parseCertificateJsonSafe(json).cycleId).toBe(7);
+  });
+
+  it("HB-9: evaluateChainSnapshot rejects every non-97 Chain ID with status error", async () => {
+    await fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 100_000 }).filter((id) => id !== 97),
+        fc.boolean(),
+        fc.boolean(),
+        (wrongChainId, cUsdcDeployed, regDeployed) => {
+          const snap = evaluateChainSnapshot({
+            chainId: wrongChainId,
+            blockNumber: 123456,
+            rpcUrl: "https://evil-rpc.example",
+            cUsdcDeployed,
+            regDeployed,
+            tokenName: "Fake",
+            tokenSymbol: "FAKE",
+            tokenDecimals: 6,
+            pairCount: 1,
+          });
+          expect(snap.status).toBe("error");
+          expect(snap.cUsdcMock.deployed).toBe(false);
+          expect(snap.registry.deployed).toBe(false);
+          expect(snap.errorMessage).toContain("Chain ID mismatch");
+        },
+      ),
+      { numRuns: 500 },
+    );
   });
 });

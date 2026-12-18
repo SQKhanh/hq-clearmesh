@@ -13,24 +13,18 @@ library ClearMeshFheLib {
         return FHE.isInitialized(value) ? value : FHE.asEuint64(0);
     }
 
-    /**
-     * @notice Atomically adds `amount` to both `prevOut` and `prevIn` or keeps both unchanged on overflow.
-     */
     function safeAccumulatePair(
         euint64 prevOut,
         euint64 prevIn,
         euint64 amount
-    ) internal returns (euint64 finalOut, euint64 finalIn) {
+    ) internal returns (euint64 finalOut, euint64 finalIn, ebool bothOk) {
         (ebool okOut, euint64 nextOut) = FHESafeMath.tryIncrease(prevOut, amount);
         (ebool okIn, euint64 nextIn) = FHESafeMath.tryIncrease(prevIn, amount);
-        ebool bothOk = FHE.and(okOut, okIn);
+        bothOk = FHE.and(okOut, okIn);
         finalOut = FHE.select(bothOk, nextOut, prevOut);
         finalIn = FHE.select(bothOk, nextIn, prevIn);
     }
 
-    /**
-     * @notice Computes branchless net position and grants ACL strictly to `address(this)` and `owner`.
-     */
     function computeAndAllowNet(
         euint64 rawInflow,
         euint64 rawOutflow,
@@ -59,5 +53,15 @@ library ClearMeshFheLib {
         FHE.allow(deficit, owner);
         FHE.allowThis(surplus);
         FHE.allow(surplus, owner);
+    }
+
+    function accumulateTotalDeficit(
+        euint64 totalDeficit,
+        ebool anyOverflow,
+        euint64 deficit
+    ) internal returns (euint64 nextTotal, ebool nextOverflow) {
+        (ebool okTotal, euint64 updated) = FHESafeMath.tryIncrease(totalDeficit, deficit);
+        nextTotal = updated;
+        nextOverflow = FHE.or(anyOverflow, FHE.not(okTotal));
     }
 }

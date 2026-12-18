@@ -28,7 +28,7 @@ export default function NettingPositionTab({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-xl font-semibold">FHE Homomorphic Netting</h2>
-              <p className="text-xs" style={{ color: "var(--cm-muted)" }}>
+              <p className="cm-muted text-xs">
                 Branchless FHE.ge + FHE.select computes private net balances in O(N) HCU.
               </p>
             </div>
@@ -54,28 +54,21 @@ export default function NettingPositionTab({
                 className="cm-btn-ghost inline-flex items-center gap-1.5 px-3 text-xs font-medium"
               >
                 <KeyRound className="h-4 w-4" />
-                <span>
-                  {activeDecrypted ? "Decrypted in RAM" : "Decrypt My Net Position"}
-                </span>
+                <span>{activeDecrypted ? "Decrypted in RAM" : "Decrypt My Net Position"}</span>
               </button>
             </div>
 
             {workspace.cycleStatus === "OPEN" ? (
-              <p className="text-xs" style={{ color: "var(--cm-muted)" }}>
+              <p className="cm-muted text-xs">
                 Cycle is still OPEN. Close the cycle first so homomorphic net handles can be
                 generated and granted strictly to their owning participant.
               </p>
             ) : activeDecrypted ? (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="cm-panel p-3">
-                  <div className="text-xs" style={{ color: "var(--cm-muted)" }}>
-                    My Net Direction
-                  </div>
+                  <div className="cm-muted text-xs">My Net Direction</div>
                   <div
-                    className="mt-1 text-base font-semibold"
-                    style={{
-                      color: activePos.isCreditor ? "var(--cm-ok)" : "var(--cm-warn)",
-                    }}
+                    className={`${activePos.isCreditor ? "cm-ok" : "cm-warn"} mt-1 text-base font-semibold`}
                   >
                     {activePos.netAmount6 === 0n
                       ? "FLAT (0.00)"
@@ -85,16 +78,14 @@ export default function NettingPositionTab({
                   </div>
                 </div>
                 <div className="cm-panel p-3">
-                  <div className="text-xs" style={{ color: "var(--cm-muted)" }}>
-                    My Net Amount
-                  </div>
+                  <div className="cm-muted text-xs">My Net Amount</div>
                   <div className="mt-1 text-base font-semibold tabular-num" data-testid="decrypted-net-amount">
                     {formatMicroUsdt(activePos.netAmount6)} cUSDT
                   </div>
                 </div>
               </div>
             ) : (
-              <div className="text-xs" style={{ color: "var(--cm-muted)" }}>
+              <div className="cm-muted text-xs">
                 Handle <span className="hash-code">{activePos.netHandle.slice(0, 14)}...</span> is
                 encrypted. Only {activeDesk.label} holds FHE.allow ACL access.
               </div>
@@ -109,7 +100,7 @@ export default function NettingPositionTab({
                   <tr className="cm-thead-row">
                     <th className="py-2 pr-3 font-medium">Entity</th>
                     <th className="py-2 pr-3 font-medium">Net Handle</th>
-                    <th className="py-2 font-medium text-right">Decrypted State</th>
+                    <th className="py-2 text-right font-medium">Decrypted State</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -118,11 +109,7 @@ export default function NettingPositionTab({
                     const revealed =
                       desk !== undefined && workspace.decryptedPositionDeskIds.has(desk.id);
                     return (
-                      <tr
-                        key={pos.address}
-                        className="border-b"
-                        style={{ borderColor: "var(--cm-border)" }}
-                      >
+                      <tr key={pos.address} className="cm-border border-b">
                         <td className="py-2 pr-3 font-medium">{pos.label.split(" ")[1]}</td>
                         <td className="hash-code py-2 pr-3">
                           {pos.netHandle.slice(0, 10)}...{pos.netHandle.slice(-6)}
@@ -144,7 +131,7 @@ export default function NettingPositionTab({
         <section className="cm-panel space-y-5 p-5 lg:col-span-6">
           <div>
             <h2 className="text-xl font-semibold">Capital Efficiency Multiplier</h2>
-            <p className="text-xs" style={{ color: "var(--cm-muted)" }}>
+            <p className="cm-muted text-xs">
               Liquidity saved by multilateral netting: {workspace.liquiditySavedPct.toFixed(1)}%
               less locked capital than gross bilateral settlement.
             </p>
@@ -158,13 +145,13 @@ export default function NettingPositionTab({
             theme={theme}
           />
 
-          <div className="border-t pt-4" style={{ borderColor: "var(--cm-border)" }}>
+          <div className="cm-border border-t pt-4">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-sm font-semibold">
-                <ShieldCheck className="h-4 w-4" style={{ color: "var(--cm-ok)" }} />
+                <ShieldCheck className="cm-ok h-4 w-4" />
                 <span>ACL Isolation Matrix Verifier</span>
               </div>
-              <span className="text-xs tabular-num" style={{ color: "var(--cm-ok)" }}>
+              <span className="cm-ok text-xs tabular-num">
                 {workspace.aclAudit.violationCount} Violations · {workspace.aclAudit.publicLeakCount} Public Leaks
               </span>
             </div>
@@ -183,27 +170,17 @@ export default function NettingPositionTab({
                 </thead>
                 <tbody>
                   {workspace.desks.map((owner, rIdx) => (
-                    <tr
-                      key={owner.id}
-                      className="border-b"
-                      style={{ borderColor: "var(--cm-border)" }}
-                    >
+                    <tr key={owner.id} className="cm-border border-b">
                       <td className="py-2 pr-2 text-left font-medium">
                         {owner.label.split(" ")[1]} Net
                       </td>
                       {workspace.desks.map((caller, cIdx) => {
                         const allowed = rIdx === cIdx;
+                        const pillTone = allowed ? "cm-pill-ok" : "cm-pill-muted";
                         return (
                           <td key={caller.id} className="px-2 py-2">
                             <span
-                              className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-xs font-medium"
-                              style={{
-                                backgroundColor: allowed
-                                  ? "var(--cm-ok-soft)"
-                                  : "var(--cm-surface-2)",
-                                borderColor: "var(--cm-border)",
-                                color: allowed ? "var(--cm-ok)" : "var(--cm-muted)",
-                              }}
+                              className={`${pillTone} inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-xs font-medium`}
                             >
                               {!allowed && <Lock className="h-3 w-3" />}
                               <span>{allowed ? "ALLOW" : "DENIED"}</span>

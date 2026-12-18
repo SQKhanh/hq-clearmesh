@@ -50,8 +50,8 @@ export default function AtomicSettlementTab({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-xl font-semibold">Atomic Net Settlement Console</h2>
-              <p className="text-xs" style={{ color: "var(--cm-muted)" }}>
-                Net debtors execute 1 cUSDT transfer; net creditors claim from verified pool funds.
+              <p className="cm-muted text-xs">
+                Net debtors execute 1 cUSDT transfer; net creditors claim only after SETTLED audit.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -80,17 +80,13 @@ export default function AtomicSettlementTab({
                 <tr className="cm-thead-row">
                   <th className="py-2 pr-3 font-medium">Desk</th>
                   <th className="py-2 pr-3 font-medium">Role</th>
-                  <th className="py-2 pr-3 font-medium text-right">Net Transfer</th>
-                  <th className="py-2 font-medium text-right">Status</th>
+                  <th className="py-2 pr-3 text-right font-medium">Net Transfer</th>
+                  <th className="py-2 text-right font-medium">Status</th>
                 </tr>
               </thead>
               <tbody>
                 {workspace.netPositions.map((pos) => (
-                  <tr
-                    key={pos.address}
-                    className="border-b"
-                    style={{ borderColor: "var(--cm-border)" }}
-                  >
+                  <tr key={pos.address} className="cm-border border-b">
                     <td className="py-2.5 pr-3 font-medium">{pos.label}</td>
                     <td className="py-2.5 pr-3">
                       {pos.netAmount6 === 0n ? "FLAT" : pos.isCreditor ? "CREDITOR" : "DEBTOR"}
@@ -100,7 +96,7 @@ export default function AtomicSettlementTab({
                       {formatMicroUsdt(pos.netAmount6)} cUSDT
                     </td>
                     <td className="py-2.5 text-right font-medium">
-                      <span style={{ color: pos.settled ? "var(--cm-ok)" : "var(--cm-muted)" }}>
+                      <span className={pos.settled ? "cm-ok" : "cm-muted"}>
                         {pos.settled ? "SETTLED" : "PENDING"}
                       </span>
                     </td>
@@ -110,7 +106,7 @@ export default function AtomicSettlementTab({
             </table>
           </div>
 
-          <div className="no-print flex flex-wrap gap-2 border-t pt-4" style={{ borderColor: "var(--cm-border)" }}>
+          <div className="cm-border no-print flex flex-wrap gap-2 border-t pt-4">
             <button
               type="button"
               onClick={() => {
@@ -177,63 +173,58 @@ export default function AtomicSettlementTab({
 
         <section className="cm-panel space-y-4 p-5 lg:col-span-5">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-5 w-5" style={{ color: "var(--cm-ok)" }} />
+            <CheckCircle2 className="cm-ok h-5 w-5" />
             <h2 className="text-xl font-semibold">Zero-Sum Multilateral Proof</h2>
           </div>
 
           <div className="cm-subpanel space-y-2.5 p-4 text-sm tabular-num">
             <div className="flex justify-between">
-              <span style={{ color: "var(--cm-muted)" }}>Sum of Net Deficits</span>
+              <span className="cm-muted">Sum of Net Deficits</span>
               <span className="font-semibold">{formatMicroUsdt(workspace.netLiquidity6)} cUSDT</span>
             </div>
             <div className="flex justify-between">
-              <span style={{ color: "var(--cm-muted)" }}>Sum of Net Surpluses</span>
+              <span className="cm-muted">Sum of Net Surpluses</span>
               <span className="font-semibold">{formatMicroUsdt(workspace.netLiquidity6)} cUSDT</span>
             </div>
-            <div
-              className="flex justify-between border-t pt-2"
-              style={{ borderColor: "var(--cm-border)" }}
-            >
-              <span style={{ color: "var(--cm-muted)" }}>Conservation Residual</span>
-              <span className="font-semibold" style={{ color: "var(--cm-ok)" }}>
+            <div className="cm-border flex justify-between border-t pt-2">
+              <span className="cm-muted">Conservation Residual</span>
+              <span className="cm-ok font-semibold">
                 {formatMicroUsdt(workspace.conservationResidual6)} cUSDT
               </span>
             </div>
             <div className="flex justify-between">
-              <span style={{ color: "var(--cm-muted)" }}>Gross Volume Settled</span>
+              <span className="cm-muted">Gross Volume Settled</span>
               <span className="font-semibold">{formatMicroUsdt(workspace.grossVolume6)} cUSDT</span>
             </div>
             <div className="flex justify-between">
-              <span style={{ color: "var(--cm-muted)" }}>Capital Multiplier</span>
-              <span className="font-semibold" style={{ color: "var(--cm-accent)" }}>
+              <span className="cm-muted">Capital Multiplier</span>
+              <span className="cm-accent font-semibold">
                 {workspace.capitalEfficiencyRatio.toFixed(2)}x
               </span>
             </div>
           </div>
 
-          <div className="cm-subpanel space-y-2 p-4 text-xs">
+          <div className="cm-subpanel space-y-1 p-4 text-xs">
             <div className="font-semibold">BscScan Testnet (Chain ID 97) Verification</div>
             <div className="flex items-center justify-between gap-2">
-              <span style={{ color: "var(--cm-muted)" }}>cUSDCMock (ERC-7984)</span>
+              <span className="cm-muted">cUSDCMock (ERC-7984)</span>
               <a
                 href={bscScanAddressUrl(BSC_TESTNET_CUSDC_MOCK)}
                 target="_blank"
                 rel="noreferrer"
-                className="hash-code inline-flex items-center gap-1 underline"
-                style={{ color: "var(--cm-accent)" }}
+                className="hash-code cm-accent inline-flex min-h-11 items-center gap-1 underline"
               >
                 <span>0xbD87...9e78</span>
                 <ExternalLink className="h-3 w-3" />
               </a>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span style={{ color: "var(--cm-muted)" }}>Wrappers Registry</span>
+              <span className="cm-muted">Wrappers Registry</span>
               <a
                 href={bscScanAddressUrl(BSC_TESTNET_WRAPPERS_REGISTRY)}
                 target="_blank"
                 rel="noreferrer"
-                className="hash-code inline-flex items-center gap-1 underline"
-                style={{ color: "var(--cm-accent)" }}
+                className="hash-code cm-accent inline-flex min-h-11 items-center gap-1 underline"
               >
                 <span>0x84c5...Db43</span>
                 <ExternalLink className="h-3 w-3" />

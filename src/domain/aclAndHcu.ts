@@ -76,7 +76,7 @@ export function verifyAclAndHcuNaive(
 }
 
 /**
- * ClearMesh O(H) single-instruction bitmask ACL verifier.
+ * ClearMesh O(H) BigInt bitmask ACL verifier (safe for arbitrary participant counts >= 32).
  */
 export function verifyAclAndHcuFast(
   handles: readonly AclHandleEntry[],
@@ -88,17 +88,22 @@ export function verifyAclAndHcuFast(
 
   for (let i = 0; i < handles.length; i++) {
     const entry = handles[i]!;
+    if (!Number.isInteger(entry.ownerIndex) || entry.ownerIndex < 0) {
+      throw new RangeError(`Invalid ownerIndex: ${entry.ownerIndex}`);
+    }
     totalHcu += entry.hcuCost;
-    const ownerMask = 1 << entry.ownerIndex;
-    const leakedBits = entry.aclBitmask & ~ownerMask;
+    const ownerMask = 1n << BigInt(entry.ownerIndex);
+    const maskBig = typeof entry.aclBitmask === "bigint"
+      ? entry.aclBitmask
+      : BigInt(entry.aclBitmask >>> 0);
+    let leaked = maskBig & ~ownerMask;
     if (entry.isPubliclyDecryptable) {
       publicLeakCount++;
     }
-    if (leakedBits !== 0) {
-      let tmp = leakedBits >>> 0;
-      while (tmp !== 0) {
-        violationCount += tmp & 1;
-        tmp >>>= 1;
+    if (leaked !== 0n) {
+      while (leaked !== 0n) {
+        violationCount += Number(leaked & 1n);
+        leaked >>= 1n;
       }
     } else if (!entry.isPubliclyDecryptable) {
       isolatedCount++;
@@ -115,7 +120,7 @@ export function verifyAclAndHcuFast(
 }
 
 /**
- * Typed-array O(H) ACL isolation kernel over packed handle records.
+ * Typed-array O(H) unsigned 32-bit ACL isolation kernel for packed cycle records (0 <= idx < 32).
  */
 export function verifyIndexedAclKernel(
   ownerIndices: Uint8Array,
@@ -130,14 +135,19 @@ export function verifyIndexedAclKernel(
   let totalHcu = 0;
 
   for (let i = 0; i < len; i++) {
+    const ownerIdx = ownerIndices[i]!;
+    if (ownerIdx >= 32) {
+      throw new RangeError(`Indexed Uint32 kernel requires ownerIndex < 32, got ${ownerIdx}`);
+    }
     totalHcu += hcuCosts[i]!;
     const pub = publicFlags[i]! !== 0;
     if (pub) {
       publicLeakCount++;
     }
-    const leaked = aclMasks[i]! & ~(1 << ownerIndices[i]!);
+    const ownerBit = (1 << ownerIdx) >>> 0;
+    const leaked = (aclMasks[i]! & (~ownerBit >>> 0)) >>> 0;
     if (leaked !== 0) {
-      let m = leaked >>> 0;
+      let m = leaked;
       while (m !== 0) {
         violationCount += m & 1;
         m >>>= 1;

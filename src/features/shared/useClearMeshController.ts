@@ -30,7 +30,9 @@ export function useClearMeshController() {
   const [isProbingRpc, setIsProbingRpc] = useState(true);
   const [isBootingSdk, setIsBootingSdk] = useState(false);
   const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
-  const reqIdRef = useRef(0);
+
+  const rpcReqIdRef = useRef(0);
+  const sdkReqIdRef = useRef(0);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
@@ -38,9 +40,9 @@ export function useClearMeshController() {
   }, [theme]);
 
   useEffect(() => {
-    const reqId = ++reqIdRef.current;
+    const reqId = ++rpcReqIdRef.current;
     void chain.refreshBscSnapshot((snap) => {
-      if (reqId === reqIdRef.current) {
+      if (reqId === rpcReqIdRef.current) {
         setChainSnapshot(snap);
         setIsProbingRpc(false);
       }
@@ -55,10 +57,10 @@ export function useClearMeshController() {
   }, [chain]);
 
   const refreshBscRpc = useCallback(async () => {
-    const reqId = ++reqIdRef.current;
+    const reqId = ++rpcReqIdRef.current;
     setIsProbingRpc(true);
     await chain.refreshBscSnapshot((snap) => {
-      if (reqId === reqIdRef.current) {
+      if (reqId === rpcReqIdRef.current) {
         setChainSnapshot(snap);
         setIsProbingRpc(false);
       }
@@ -74,9 +76,9 @@ export function useClearMeshController() {
         setPaletteOpen(false);
       }
     };
-    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, { capture: true });
     return () => {
-      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onKeyDown, { capture: true });
     };
   }, []);
 
@@ -96,11 +98,11 @@ export function useClearMeshController() {
 
   const initializeZamaSdk = useCallback(
     async (requestWallet: boolean) => {
-      const reqId = ++reqIdRef.current;
+      const reqId = ++sdkReqIdRef.current;
       setIsBootingSdk(true);
       setActionError(null);
       await chain.initializeSdk(requestWallet, (status) => {
-        if (reqId === reqIdRef.current) {
+        if (reqId === sdkReqIdRef.current) {
           setSdkStatus(status);
           setIsBootingSdk(false);
           if (status.error) {

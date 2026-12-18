@@ -68,7 +68,7 @@ export interface NettingSummary {
 export interface AclHandleEntry {
   readonly handle: `0x${string}`;
   readonly ownerIndex: number;
-  readonly aclBitmask: number;
+  readonly aclBitmask: bigint | number;
   readonly isPubliclyDecryptable: boolean;
   readonly hcuCost: number;
 }
@@ -125,7 +125,7 @@ export interface AuditCertificate {
 }
 
 export interface BscChainSnapshot {
-  readonly status: "live" | "degraded" | "loading";
+  readonly status: "live" | "degraded" | "error" | "loading";
   readonly chainId: number;
   readonly blockNumber: number | null;
   readonly rpcEndpoint: string;
