@@ -253,10 +253,23 @@ async function main() {
       await mPage.getByRole("button", { name: tabLabel }).click();
       await mPage.getByRole("heading", { name: headingText }).waitFor();
       await checkLayoutGeometry(mPage, `Mobile-390-${tabLabel}`);
+      if (tabLabel === "Encrypted Payables Desk") {
+        await mPage.getByTestId("mobile-edge-cards").waitFor();
+        await mPage.screenshot({ path: join(SHOT_DIR, "08-mobile-dark-payables.png"), fullPage: true });
+      }
       if (tabLabel === "FHE Netting & Private Position") {
         await mPage.getByText("ACL Isolation Matrix Verifier").waitFor();
         await checkAclMatrixFit(mPage);
         await mPage.screenshot({ path: join(SHOT_DIR, "06-mobile-dark-netting.png"), fullPage: true });
+      }
+      if (tabLabel === "Atomic Net Settlement") {
+        const settleCards = mPage.getByTestId("mobile-settlement-cards");
+        await settleCards.waitFor();
+        const cardText = await settleCards.innerText();
+        if (!cardText.includes("ERC-7984 Leg") || !cardText.includes("ACL_SEALED")) {
+          throw new Error(`Mobile settlement cards missing full labels: ${cardText}`);
+        }
+        await mPage.screenshot({ path: join(SHOT_DIR, "07-mobile-dark-settlement.png"), fullPage: true });
       }
     }
     console.info("[E2E] ALL DESKTOP (1440x900) & MOBILE (390x844) WAVE 2.0 CHECKS PASSED");

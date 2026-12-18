@@ -10,6 +10,7 @@ import type { AuditCertificate, BscChainSnapshot } from "../../domain/types";
 import type { ClearingWorkspaceState } from "../../services/clearingSession";
 import { AuditorDisclosureCard } from "./AuditorDisclosureCard";
 import { ExportCertificateBar } from "./ExportCertificateBar";
+import { SettlementLedgerView } from "./SettlementLedgerView";
 import { WaterfallStressCard } from "./WaterfallStressCard";
 
 interface AtomicSettlementTabProps {
@@ -85,56 +86,7 @@ export default function AtomicSettlementTab({
             </div>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-xs">
-              <thead>
-                <tr className="cm-thead-row">
-                  <th className="py-2 pr-3 font-medium">Desk</th>
-                  <th className="py-2 pr-3 font-medium">Role</th>
-                  <th className="py-2 pr-3 text-right font-medium">Net Transfer</th>
-                  <th className="py-2 pr-3 font-medium">ERC-7984 Leg Verify</th>
-                  <th className="py-2 text-right font-medium">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {deskViews.map((row) => (
-                  <tr key={row.address} className="cm-border border-b">
-                    <td className="py-2.5 pr-3 font-medium">{row.label}</td>
-                    <td className="py-2.5 pr-3">
-                      <span className={row.revealed ? "" : "cm-muted hash-code"}>
-                        {row.roleLabel}
-                      </span>
-                    </td>
-                    <td className="py-2.5 pr-3 text-right tabular-num">
-                      <span className={row.revealed ? "" : "cm-muted hash-code"}>
-                        {row.transferDisplay}
-                      </span>
-                    </td>
-                    <td className="py-2.5 pr-3" data-testid={`leg-verify-${row.deskId}`}>
-                      <span
-                        className={
-                          !row.revealed
-                            ? "cm-muted hash-code"
-                            : row.legVerifyDisplay === "SILENT-0 DEFAULT"
-                              ? "cm-err font-semibold"
-                              : row.legVerifyDisplay === "VERIFIED (paid == due)"
-                                ? "cm-ok font-semibold"
-                                : "cm-muted"
-                        }
-                      >
-                        {row.legVerifyDisplay}
-                      </span>
-                    </td>
-                    <td className="py-2.5 text-right font-medium">
-                      <span className={row.settled ? "cm-ok" : "cm-muted"}>
-                        {row.settled ? "SETTLED" : "PENDING"}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <SettlementLedgerView deskViews={deskViews} />
 
           <ExportCertificateBar
             buildCertificate={buildCertificate}
