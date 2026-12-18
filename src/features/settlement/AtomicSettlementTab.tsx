@@ -234,7 +234,11 @@ export default function AtomicSettlementTab({
           workspace={workspace}
           onRunWaterfallStress={onRunWaterfallStress}
         />
-        <AuditorDisclosureCard workspace={workspace} onGrantAuditor={onGrantAuditor} />
+        <AuditorDisclosureCard
+          key={`${workspace.activeDeskId}-${workspace.zeroizeCount}`}
+          workspace={workspace}
+          onGrantAuditor={onGrantAuditor}
+        />
       </div>
     </div>
   );

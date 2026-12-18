@@ -196,6 +196,7 @@ export interface WaterfallStressSummary {
 export interface InteractiveWaterfallStressResult {
   readonly shockLabel: string;
   readonly shockAmount6: bigint;
+  readonly tierBreakdownRevealed: boolean;
   readonly tier1Drawn6: bigint;
   readonly tier2Drawn6: bigint;
   readonly tier3Drawn6: bigint;

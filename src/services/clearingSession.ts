@@ -53,6 +53,7 @@ export class ClearingSessionController {
       activeDeskId: deskId,
       vaultRevealed: changed ? false : this.state.vaultRevealed,
       singlePermitActive: changed ? false : this.state.singlePermitActive,
+      lastWaterfallStress: changed ? null : this.state.lastWaterfallStress,
       lastActionMessage: `Switched active signer perspective to ${deskId.toUpperCase()}.`,
     };
     return this.state;
@@ -258,6 +259,7 @@ export class ClearingSessionController {
       ...this.state,
       vaultRevealed: false,
       singlePermitActive: false,
+      lastWaterfallStress: null,
       decryptedPositionDeskIds: new Set<string>(),
       ramMaterialActive: this.vault.hasActiveSessionMaterial(),
       zeroizeCount: this.vault.getZeroizeCount(),

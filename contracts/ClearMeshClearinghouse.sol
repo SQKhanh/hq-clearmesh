@@ -30,6 +30,20 @@ contract ClearMeshClearinghouse is ClearMeshAuditExtension, ZamaBscConfig {
         return _createCycle(participants, cToken, submissionDeadline, settlementWindow);
     }
 
+    function optInToCycle(uint256 cycleId) external {
+        Cycle storage c = _requireCycle(cycleId);
+        if (c.state != CycleState.OPEN) revert WrongCycleState(c.state, CycleState.OPEN);
+        if (block.timestamp > c.submissionDeadline) {
+            revert SubmissionDeadlinePassed(c.submissionDeadline, block.timestamp);
+        }
+        if (!isParticipant[cycleId][msg.sender]) revert NotParticipant(msg.sender);
+        if (!hasOptedIn[cycleId][msg.sender]) {
+            hasOptedIn[cycleId][msg.sender] = true;
+            activeCyclesCount[msg.sender][address(c.cToken)] += 1;
+            emit ParticipantOptedIn(cycleId, msg.sender);
+        }
+    }
+
     function submitEncryptedPayable(
         uint256 cycleId,
         address creditor,
@@ -57,8 +71,12 @@ contract ClearMeshClearinghouse is ClearMeshAuditExtension, ZamaBscConfig {
         }
 
         c.state = CycleState.CLOSED;
-        uint256 rawDeadline = block.timestamp + uint256(c.settlementWindow);
-        c.settlementDeadline = rawDeadline > type(uint64).max ? type(uint64).max : uint64(rawDeadline);
+        {
+            uint256 sDeadline = block.timestamp + uint256(c.settlementWindow);
+            uint256 wDeadline = sDeadline + uint256(c.settlementWindow);
+            c.settlementDeadline = sDeadline > type(uint64).max ? type(uint64).max : uint64(sDeadline);
+            c.waterfallDeadline = wDeadline > type(uint64).max ? type(uint64).max : uint64(wDeadline);
+        }
 
         euint64 totalDeficit = FHE.asEuint64(0);
         ebool anyDeficitOverflow = FHE.asEbool(false);
@@ -106,10 +124,11 @@ contract ClearMeshClearinghouse is ClearMeshAuditExtension, ZamaBscConfig {
     function settleNetDeficit(uint256 cycleId) external nonReentrant {
         Cycle storage c = _requireCycle(cycleId);
         if (c.state != CycleState.CLOSED) revert WrongCycleState(c.state, CycleState.CLOSED);
-        if (block.timestamp > c.settlementDeadline) {
+        if (block.timestamp >= c.settlementDeadline) {
             revert SettlementDeadlinePassed(c.settlementDeadline, block.timestamp);
         }
         if (!isParticipant[cycleId][msg.sender]) revert NotParticipant(msg.sender);
+        if (!hasOptedIn[cycleId][msg.sender]) revert ParticipantNotOptedIn(msg.sender);
         if (!c.cToken.isOperator(msg.sender, address(this))) {
             revert OperatorExpiredOrNotApproved(msg.sender, address(this));
         }
@@ -167,11 +186,15 @@ contract ClearMeshClearinghouse is ClearMeshAuditExtension, ZamaBscConfig {
         uint64 settlementWindow
     ) private returns (uint256 cycleId) {
         if (cToken == address(0)) revert InvalidTokenAddress(cToken);
-        if (submissionDeadline <= block.timestamp) revert InvalidDeadline(submissionDeadline);
+        uint256 minSub = block.timestamp + uint256(MIN_SUBMISSION_WINDOW);
+        uint256 maxSub = block.timestamp + uint256(MAX_SUBMISSION_WINDOW);
+        if (submissionDeadline < minSub || submissionDeadline > maxSub) {
+            revert InvalidSubmissionDeadline(submissionDeadline);
+        }
         if (
             settlementWindow < MIN_SETTLEMENT_WINDOW ||
             settlementWindow > MAX_SETTLEMENT_WINDOW ||
-            uint256(block.timestamp) + uint256(settlementWindow) > type(uint64).max
+            block.timestamp + 2 * uint256(settlementWindow) > type(uint64).max
         ) {
             revert InvalidSettlementWindow(settlementWindow);
         }
@@ -191,8 +214,12 @@ contract ClearMeshClearinghouse is ClearMeshAuditExtension, ZamaBscConfig {
             if (p == address(0)) revert InvalidParticipantAddress(p);
             if (isParticipant[cycleId][p]) revert DuplicateParticipant(p);
             isParticipant[cycleId][p] = true;
-            activeCyclesCount[p] += 1;
             c.participants.push(p);
+            if (p == msg.sender) {
+                hasOptedIn[cycleId][p] = true;
+                activeCyclesCount[p][cToken] += 1;
+                emit ParticipantOptedIn(cycleId, p);
+            }
         }
         emit CycleCreated(cycleId, msg.sender, cToken, len, submissionDeadline);
     }
@@ -205,6 +232,8 @@ contract ClearMeshClearinghouse is ClearMeshAuditExtension, ZamaBscConfig {
         }
         if (!isParticipant[cycleId][msg.sender]) revert NotParticipant(msg.sender);
         if (!isParticipant[cycleId][creditor]) revert NotParticipant(creditor);
+        if (!hasOptedIn[cycleId][msg.sender]) revert ParticipantNotOptedIn(msg.sender);
+        if (!hasOptedIn[cycleId][creditor]) revert ParticipantNotOptedIn(creditor);
         if (creditor == msg.sender) revert SelfObligationNotAllowed(msg.sender);
 
         (euint64 finalOut, euint64 finalIn, ebool bothOk) = ClearMeshFheLib.safeAccumulatePair(

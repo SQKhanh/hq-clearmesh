@@ -195,6 +195,18 @@ async function verifySettlementAndWave2Flow(page) {
   if (!csvText.includes("\"0.00\"") || !csvText.includes("ACL_SEALED")) {
     throw new Error("CSV export missing conservation residual or ACL_SEALED redaction");
   }
+
+  // HB-24 E2E Proof: Zeroize RAM clears lastWaterfallStress DOM box, and re-running sealed hides T1/T2
+  await page.getByRole("button", { name: "Zeroize RAM", exact: true }).click();
+  if ((await page.getByTestId("waterfall-result-box").count()) !== 0) {
+    throw new Error("HB-24: Expected Zeroize RAM to remove waterfall-result-box from DOM");
+  }
+  await page.getByRole("button", { name: "7,200 · Tier 3" }).click();
+  const sealedT1 = await page.getByTestId("waterfall-tier1-drawn").innerText();
+  const sealedT2 = await page.getByTestId("waterfall-tier2-drawn").innerText();
+  if (sealedT1 !== "ACL_SEALED" || sealedT2 !== "ACL_SEALED") {
+    throw new Error(`HB-24: Expected ACL_SEALED waterfall margins when unpermitted, got T1=${sealedT1}, T2=${sealedT2}`);
+  }
 }
 
 async function main() {

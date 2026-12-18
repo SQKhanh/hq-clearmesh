@@ -3,29 +3,29 @@ import { encodeFunctionData } from "viem";
 export const CLEARINGHOUSE_WAVE2_ABI = [
   {
     type: "function",
-    name: "postMargin",
+    name: "optInToCycle",
     stateMutability: "nonpayable",
     inputs: [
       {
-        name: "encryptedAmount",
-        type: "bytes32",
-      },
-      {
-        name: "inputProof",
-        type: "bytes",
-      },
-      {
-        name: "asExcessBuffer",
-        type: "bool",
+        name: "cycleId",
+        type: "uint256",
       },
     ],
     outputs: [],
   },
   {
     type: "function",
-    name: "fundDefaultReserve",
+    name: "postMargin",
     stateMutability: "nonpayable",
     inputs: [
+      {
+        name: "cToken",
+        type: "address",
+      },
+      {
+        name: "isExcessBuffer",
+        type: "bool",
+      },
       {
         name: "encryptedAmount",
         type: "bytes32",
@@ -33,6 +33,38 @@ export const CLEARINGHOUSE_WAVE2_ABI = [
       {
         name: "inputProof",
         type: "bytes",
+      },
+    ],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "fundCycleDefaultReserve",
+    stateMutability: "nonpayable",
+    inputs: [
+      {
+        name: "cycleId",
+        type: "uint256",
+      },
+      {
+        name: "encryptedAmount",
+        type: "bytes32",
+      },
+      {
+        name: "inputProof",
+        type: "bytes",
+      },
+    ],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "withdrawCycleDefaultReserve",
+    stateMutability: "nonpayable",
+    inputs: [
+      {
+        name: "cycleId",
+        type: "uint256",
       },
     ],
     outputs: [],
@@ -95,8 +127,16 @@ export const CLEARINGHOUSE_WAVE2_ABI = [
         type: "uint256",
       },
       {
-        name: "abiEncodedValues",
-        type: "bytes",
+        name: "clearSolvent",
+        type: "bool",
+      },
+      {
+        name: "clearGrossVolume",
+        type: "uint64",
+      },
+      {
+        name: "clearNetVolume",
+        type: "uint64",
       },
       {
         name: "decryptionProof",
@@ -114,6 +154,10 @@ export const CLEARINGHOUSE_WAVE2_ABI = [
         name: "cycleId",
         type: "uint256",
       },
+      {
+        name: "participant",
+        type: "address",
+      },
     ],
     outputs: [
       {
@@ -126,18 +170,48 @@ export const CLEARINGHOUSE_WAVE2_ABI = [
     type: "function",
     name: "getMyMarginHandles",
     stateMutability: "view",
-    inputs: [],
+    inputs: [
+      {
+        name: "cToken",
+        type: "address",
+      },
+      {
+        name: "participant",
+        type: "address",
+      },
+    ],
     outputs: [
       {
-        name: "initialMargin",
+        name: "initialMarginHandle",
         type: "bytes32",
       },
       {
-        name: "excessBuffer",
+        name: "excessBufferHandle",
+        type: "bytes32",
+      },
+    ],
+  },
+  {
+    type: "function",
+    name: "getCycleDefaultReserveHandles",
+    stateMutability: "view",
+    inputs: [
+      {
+        name: "cycleId",
+        type: "uint256",
+      },
+      {
+        name: "contributor",
+        type: "address",
+      },
+    ],
+    outputs: [
+      {
+        name: "cycleFundHandle",
         type: "bytes32",
       },
       {
-        name: "defaultContrib",
+        name: "contributorHandle",
         type: "bytes32",
       },
     ],
@@ -158,20 +232,12 @@ export const CLEARINGHOUSE_WAVE2_ABI = [
         type: "bool",
       },
       {
-        name: "solvent",
-        type: "bool",
-      },
-      {
         name: "clearGrossVolume",
         type: "uint64",
       },
       {
         name: "clearNetVolume",
         type: "uint64",
-      },
-      {
-        name: "finalizedAt",
-        type: "uint48",
       },
     ],
   },

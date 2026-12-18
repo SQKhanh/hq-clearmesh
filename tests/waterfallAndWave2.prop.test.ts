@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import * as fc from "fast-check";
-import { formatMicroUsdt } from "../src/domain/bigintMath";
+import { MAX_UINT64, formatMicroUsdt } from "../src/domain/bigintMath";
 import { buildEdgeDisclosureViews, buildSettlementDeskViews } from "../src/domain/confidentialView";
 import {
+  runInteractiveWaterfallStress,
   simulateWaterfallStressNaive,
   solveWaterfallStressKernel,
   type WaterfallStressScenario,
@@ -24,6 +25,16 @@ const AUDITOR_UNGRANTED = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC" as const;
 const toLo = (v: bigint) => Number(v & 0xffff_ffffn);
 const toHi = (v: bigint) => Number(v >> 32n);
 
+function packLimbs(arr: readonly bigint[]): readonly [Uint32Array, Uint32Array] {
+  const lo = new Uint32Array(arr.length);
+  const hi = new Uint32Array(arr.length);
+  for (let i = 0; i < arr.length; i++) {
+    lo[i] = toLo(arr[i]!);
+    hi[i] = toHi(arr[i]!);
+  }
+  return [lo, hi];
+}
+
 describe("ClearMesh Wave 2.0 Property Invariants (IMP-13..18)", () => {
   it("IMP-13 & IMP-14: Waterfall 64-bit CSR kernel matches naive & preserves conservation", async () => {
     const scenarioArb = fc.record({
@@ -42,26 +53,12 @@ describe("ClearMesh Wave 2.0 Property Invariants (IMP-13..18)", () => {
         const sortedScens: WaterfallStressScenario[] = shocks.map((s) => ({
           shockMemberIndices: [...s].sort((a, b) => a - b),
         }));
-        const defMap = new Map<string, bigint>();
-        const marMap = new Map<string, bigint>();
-        const bufMap = new Map<string, bigint>();
-        const dLo = new Uint32Array(6);
-        const dHi = new Uint32Array(6);
-        const mLo = new Uint32Array(6);
-        const mHi = new Uint32Array(6);
-        const bLo = new Uint32Array(6);
-        const bHi = new Uint32Array(6);
-        for (let i = 0; i < 6; i++) {
-          defMap.set(TEST_MEMBERS[i]!, defs[i]!);
-          marMap.set(TEST_MEMBERS[i]!, mars[i]!);
-          bufMap.set(TEST_MEMBERS[i]!, bufs[i]!);
-          dLo[i] = toLo(defs[i]!);
-          dHi[i] = toHi(defs[i]!);
-          mLo[i] = toLo(mars[i]!);
-          mHi[i] = toHi(mars[i]!);
-          bLo[i] = toLo(bufs[i]!);
-          bHi[i] = toHi(bufs[i]!);
-        }
+        const defMap = new Map(TEST_MEMBERS.map((m, i) => [m, defs[i]!]));
+        const marMap = new Map(TEST_MEMBERS.map((m, i) => [m, mars[i]!]));
+        const bufMap = new Map(TEST_MEMBERS.map((m, i) => [m, bufs[i]!]));
+        const [dLo, dHi] = packLimbs(defs);
+        const [mLo, mHi] = packLimbs(mars);
+        const [bLo, bHi] = packLimbs(bufs);
 
         const totalShocks = sortedScens.reduce((acc, s) => acc + s.shockMemberIndices.length, 0);
         const starts = new Uint32Array(sortedScens.length + 1);
@@ -75,27 +72,8 @@ describe("ClearMesh Wave 2.0 Property Invariants (IMP-13..18)", () => {
         }
         starts[sortedScens.length] = cursor;
 
-        const naive = simulateWaterfallStressNaive(
-          TEST_MEMBERS,
-          defMap,
-          marMap,
-          bufMap,
-          fund6,
-          sortedScens,
-        );
-        const fast = solveWaterfallStressKernel(
-          6,
-          dLo,
-          dHi,
-          mLo,
-          mHi,
-          bLo,
-          bHi,
-          toLo(fund6),
-          toHi(fund6),
-          starts,
-          shockIds,
-        );
+        const naive = simulateWaterfallStressNaive(TEST_MEMBERS, defMap, marMap, bufMap, fund6, sortedScens);
+        const fast = solveWaterfallStressKernel(6, dLo, dHi, mLo, mHi, bLo, bHi, toLo(fund6), toHi(fund6), starts, shockIds);
 
         expect(fast).toEqual(naive);
         const sumDrawn =
@@ -247,6 +225,58 @@ describe("ClearMesh Wave 2.0 Property Invariants (IMP-13..18)", () => {
           expect(v.legVerifyDisplay).toBe("ACL_SEALED");
         }
       }),
+      { numRuns: 500 },
+    );
+  });
+
+  it("HB-24: Waterfall hides private margin when sealed & zeroizeRam clears lastWaterfallStress", async () => {
+    await fc.assert(
+      fc.property(fc.bigInt({ min: 1_000_000n, max: 15_000_000_000n }), (shock6) => {
+        const ctrl = new ClearingSessionController();
+        // Sealed by default: private desk Tier-1 & Tier-2 margins must never leak
+        const sealedRes = ctrl.simulateDefaultWaterfallStress("Sealed Check", shock6);
+        expect(sealedRes.lastWaterfallStress?.tierBreakdownRevealed).toBe(false);
+        expect(sealedRes.lastWaterfallStress?.tier1Drawn6).toBe(0n);
+        expect(sealedRes.lastWaterfallStress?.tier2Drawn6).toBe(0n);
+
+        // Unlock permit -> reveals personal margins -> Zeroize RAM must null out lastWaterfallStress
+        ctrl.unlockDeskSessionPermit(false);
+        const openRes = ctrl.simulateDefaultWaterfallStress("Unlocked Check", shock6);
+        expect(openRes.lastWaterfallStress?.tierBreakdownRevealed).toBe(true);
+        expect(openRes.lastWaterfallStress?.tier1Drawn6).toBeGreaterThan(0n);
+
+        const afterZero = ctrl.zeroizeRam();
+        expect(afterZero.lastWaterfallStress).toBeNull();
+        expect(afterZero.singlePermitActive).toBe(false);
+      }),
+      { numRuns: 500 },
+    );
+  });
+
+  it("HB-26: runInteractiveWaterfallStress & simulateDefaultWaterfallStress throw RangeError outside uint64", async () => {
+    await fc.assert(
+      fc.property(
+        fc.oneof(
+          fc.bigInt({ min: -1_000_000_000n, max: -1n }),
+          fc.bigInt({ min: MAX_UINT64 + 1n, max: MAX_UINT64 + 1_000_000_000_000n }),
+        ),
+        (badUint64) => {
+          expect(() =>
+            runInteractiveWaterfallStress({
+              shockLabel: "Bad Shock",
+              shockAmount6: badUint64,
+              tier1Margin6: 1_000_000n,
+              tier2Buffer6: 1_000_000n,
+              tier3DefaultFund6: 1_000_000n,
+            }),
+          ).toThrow(RangeError);
+
+          const ctrl = new ClearingSessionController();
+          expect(() => ctrl.simulateDefaultWaterfallStress("Bad Fuzz", badUint64)).toThrow(
+            RangeError,
+          );
+        },
+      ),
       { numRuns: 500 },
     );
   });

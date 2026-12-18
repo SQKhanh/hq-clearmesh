@@ -6,7 +6,7 @@ import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984
 
 /**
  * @title IClearMeshClearinghouse
- * @notice Types, events, errors, and external interface for ClearMesh v2.0 multilateral clearing.
+ * @notice Types, events, errors, and external interface for ClearMesh v2.1 multilateral clearing.
  */
 interface IClearMeshClearinghouse {
     enum CycleState {
@@ -27,6 +27,7 @@ interface IClearMeshClearinghouse {
         IERC7984 cToken;
         uint48 submissionDeadline;
         uint64 settlementDeadline;
+        uint64 waterfallDeadline;
         uint64 settlementWindow;
         CycleState state;
         bool locksReleased;
@@ -82,7 +83,9 @@ interface IClearMeshClearinghouse {
     event CycleCancelled(uint256 indexed cycleId, uint64 settlementDeadline);
     event CancelledDepositRefunded(uint256 indexed cycleId, address indexed participant);
     event MarginPosted(address indexed cToken, address indexed participant, bool isExcessBuffer);
-    event DefaultReserveFunded(address indexed cToken, address indexed contributor);
+    event DefaultReserveFunded(uint256 indexed cycleId, address indexed contributor);
+    event DefaultReserveWithdrawn(uint256 indexed cycleId, address indexed contributor);
+    event ParticipantOptedIn(uint256 indexed cycleId, address indexed participant);
     event MarginWithdrawn(address indexed cToken, address indexed participant, bool isExcessBuffer);
     event DefaultWaterfallExecuted(uint256 indexed cycleId, address indexed defaulter);
     event AuditorDisclosureGranted(
@@ -98,13 +101,18 @@ interface IClearMeshClearinghouse {
     error DuplicateParticipant(address participant);
     error InvalidTokenAddress(address cToken);
     error InvalidDeadline(uint48 deadline);
+    error InvalidSubmissionDeadline(uint48 submissionDeadline);
     error InvalidSettlementWindow(uint64 settlementWindow);
     error WrongCycleState(CycleState current, CycleState expected);
     error SubmissionDeadlinePassed(uint48 deadline, uint256 currentTime);
     error SettlementDeadlinePassed(uint64 deadline, uint256 currentTime);
     error SettlementDeadlineNotReached(uint64 deadline, uint256 currentTime);
+    error SettlementWindowStillOpen(uint64 settlementDeadline, uint256 currentTime);
+    error WaterfallDeadlinePassed(uint64 waterfallDeadline, uint256 currentTime);
+    error WaterfallDeadlineNotReached(uint64 waterfallDeadline, uint256 currentTime);
     error UnauthorizedClose(address caller);
     error NotParticipant(address account);
+    error ParticipantNotOptedIn(address account);
     error SelfObligationNotAllowed(address account);
     error OperatorExpiredOrNotApproved(address account, address clearinghouse);
     error CycleNotSolvent();
@@ -126,6 +134,16 @@ interface IClearMeshClearinghouse {
         uint48 submissionDeadline,
         uint64 settlementWindow
     ) external returns (uint256 cycleId);
+
+    function optInToCycle(uint256 cycleId) external;
+
+    function fundCycleDefaultReserve(
+        uint256 cycleId,
+        externalEuint64 encryptedAmount,
+        bytes calldata inputProof
+    ) external;
+
+    function withdrawCycleDefaultReserve(uint256 cycleId) external;
 
     function submitEncryptedPayable(
         uint256 cycleId,

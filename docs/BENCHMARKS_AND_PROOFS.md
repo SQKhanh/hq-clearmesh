@@ -17,7 +17,7 @@ All hot-path benchmarks execute full un-hoisted workloads end-to-end inside `tes
 | **Hot Path A:** Netting Solver (`500 x 10,000`) | `6.2738 ops/s` (`162.76 ms` mean) | `3,035.41 ops/s` (`0.6366 ms` mean) | **`483.82x`** (`>= 100x`) | PASS (`0` warnings) |
 | **Hot Path B:** ACL & HCU Verifier (`10,000 x 16`) | `40.4533 ops/s` (`24.9937 ms` mean) | `10,296.40 ops/s` (`0.1860 ms` mean) | **`254.53x`** (`>= 100x`) | PASS (`0` warnings) |
 | **Hot Path C:** 4-Tier Waterfall Stress (`1,000 x 500`) | `5.4751 ops/s` (`183.62 ms` mean) | `1,741.38 ops/s` (`0.7652 ms` mean) | **`318.05x`** (`>= 100x`) | PASS (`0` warnings) |
-| **Solidity FHEVM `submitEncryptedPayable` HCU** | $O(N^2)$ matrix loop at close | Constant `O(1)` `globalHCU` (`hcus[1] == hcus[2] == hcus[3]`, app estimator baseline `135,128` HCU) | **`O(1)` constant** across 5-desk edges | PASS (`16/16` Hardhat tests) |
+| **Solidity FHEVM `submitEncryptedPayable` HCU** | $O(N^2)$ matrix loop at close | Constant `O(1)` `globalHCU` (`hcus[1] == hcus[2] == hcus[3]`, app estimator baseline `135,128` HCU) | **`O(1)` constant** across 5-desk edges | PASS (`20/20` Hardhat tests) |
 | **Production App Entry (`dist/assets/index-*.js`)** | Monolithic SDK bundle | `71.49 kB` (`21.74 kB` gzip) + lazy tabs & lazy SDK WASM | Instant FCP + `0` CSP/console/HTTP errors | PASS (Local PROD `:3006`) |
 
 ---

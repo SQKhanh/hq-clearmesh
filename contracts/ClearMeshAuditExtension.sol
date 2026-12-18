@@ -32,7 +32,7 @@ abstract contract ClearMeshAuditExtension is ClearMeshMarginExtension {
         FHE.checkSignatures(handles, abi.encode(isSolvent), decryptionProof);
         if (!isSolvent) revert CycleNotSolvent();
         c.state = CycleState.SETTLED;
-        _releaseCycleLocks(c);
+        _releaseCycleLocks(cycleId, c);
         emit CycleSettled(cycleId);
     }
 
@@ -84,7 +84,7 @@ abstract contract ClearMeshAuditExtension is ClearMeshMarginExtension {
 
         c.macroAttestation = MacroAttestation(true, clearGrossVolume, clearNetVolume);
         c.state = CycleState.SETTLED;
-        _releaseCycleLocks(c);
+        _releaseCycleLocks(cycleId, c);
         emit CycleMacroFinalized(cycleId, clearGrossVolume, clearNetVolume);
         emit CycleSettled(cycleId);
     }
@@ -92,12 +92,13 @@ abstract contract ClearMeshAuditExtension is ClearMeshMarginExtension {
     function cancelExpiredCycle(uint256 cycleId) external {
         Cycle storage c = _requireCycle(cycleId);
         if (c.state != CycleState.CLOSED) revert WrongCycleState(c.state, CycleState.CLOSED);
-        if (block.timestamp < c.settlementDeadline) {
-            revert SettlementDeadlineNotReached(c.settlementDeadline, block.timestamp);
+        if (block.timestamp < c.waterfallDeadline) {
+            revert WaterfallDeadlineNotReached(c.waterfallDeadline, block.timestamp);
         }
         c.state = CycleState.CANCELLED;
-        _releaseCycleLocks(c);
-        emit CycleCancelled(cycleId, c.settlementDeadline);
+        _releaseCycleLocks(cycleId, c);
+        _restoreDefaultReserveInternal(cycleId);
+        emit CycleCancelled(cycleId, c.waterfallDeadline);
     }
 
     function refundCancelledDeposit(uint256 cycleId) external nonReentrant {

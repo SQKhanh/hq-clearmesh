@@ -59,6 +59,9 @@ describe("ClearMesh HB-11 Escrow Refund & HB-12 ebool ACL Suite", function () {
         settlementWindow,
       )
     ).wait();
+    for (const s of [bob, charlie, dave]) {
+      await (await clearinghouse.connect(s).optInToCycle(0)).wait();
+    }
 
     // Alice (0 balance) submits MAX_UINT64 - 5 to Charlie; honest Bob submits 10 cUSDT to Dave -> totalDeficit overflows!
     const eAlice = await fhevm.createEncryptedInput(chAddr, alice.address).add64(MAX_UINT64 - 5n).encrypt();
@@ -76,10 +79,10 @@ describe("ClearMesh HB-11 Escrow Refund & HB-12 ebool ACL Suite", function () {
     expect(deadlines.settlementWindow).to.equal(settlementWindow);
     expect(deadlines.settlementDeadline).to.be.greaterThan(0n);
 
-    // Cannot cancel before settlementDeadline
+    // Cannot cancel before waterfallDeadline
     await expect(clearinghouse.cancelExpiredCycle(0)).to.be.revertedWithCustomError(
       clearinghouse,
-      "SettlementDeadlineNotReached",
+      "WaterfallDeadlineNotReached",
     );
 
     // Honest Bob settles 10 cUSDT into clearinghouse escrow
@@ -107,13 +110,18 @@ describe("ClearMesh HB-11 Escrow Refund & HB-12 ebool ACL Suite", function () {
       "WrongCycleState",
     );
 
-    // Advance past settlementDeadline -> settleNetDeficit rejected; cancelExpiredCycle transitions to CANCELLED
+    // Advance past settlementDeadline -> settleNetDeficit rejected, Phase 2 still before waterfallDeadline; then past waterfallDeadline -> CANCELLED
     await time.increase(1805);
-    await (await cUsdt.connect(alice).setOperator(chAddr, (await time.latest()) + 600)).wait();
+    await (await cUsdt.connect(alice).setOperator(chAddr, (await time.latest()) + 3600)).wait();
     await expect(clearinghouse.connect(alice).settleNetDeficit(0)).to.be.revertedWithCustomError(
       clearinghouse,
       "SettlementDeadlinePassed",
     );
+    await expect(clearinghouse.cancelExpiredCycle(0)).to.be.revertedWithCustomError(
+      clearinghouse,
+      "WaterfallDeadlineNotReached",
+    );
+    await time.increase(1805);
 
     await expect(clearinghouse.cancelExpiredCycle(0)).to.emit(clearinghouse, "CycleCancelled");
     const metaAfterCancel = await clearinghouse.getCycleMeta(0);
@@ -174,6 +182,8 @@ describe("ClearMesh HB-11 Escrow Refund & HB-12 ebool ACL Suite", function () {
 
     const deadline = (await time.latest()) + 3600;
     await (await clearinghouse.createCycle([alice.address, bob.address, charlie.address], cUsdtAddr, deadline)).wait();
+    await (await clearinghouse.connect(bob).optInToCycle(0)).wait();
+    await (await clearinghouse.connect(charlie).optInToCycle(0)).wait();
 
     const eBob = await fhevm.createEncryptedInput(chAddr, bob.address).add64(10n * ONE_USDT_6).encrypt();
     await (
@@ -193,8 +203,8 @@ describe("ClearMesh HB-11 Escrow Refund & HB-12 ebool ACL Suite", function () {
     await fundAndWrap(usdt, cUsdt, cUsdtAddr, bob, 6n * ONE_USDT_18);
     await (await clearinghouse.connect(bob).settleNetDeficit(0)).wait();
 
-    // Alice defaults, settlement window expires -> Bob recovers full 10 cUSDT
-    await time.increase(3605);
+    // Alice defaults, waterfallDeadline expires (2 * 3600s) -> Bob recovers full 10 cUSDT
+    await time.increase(7205);
     await (await clearinghouse.cancelExpiredCycle(0)).wait();
     await (await clearinghouse.connect(bob).refundCancelledDeposit(0)).wait();
 
@@ -212,6 +222,7 @@ describe("ClearMesh HB-11 Escrow Refund & HB-12 ebool ACL Suite", function () {
     const { cUsdtAddr, clearinghouse, chAddr } = await deployFixture();
     const deadline = (await time.latest()) + 3600;
     await (await clearinghouse.createCycle([alice.address, bob.address], cUsdtAddr, deadline)).wait();
+    await (await clearinghouse.connect(bob).optInToCycle(0)).wait();
 
     const nearMax = MAX_UINT64 - 10n;
     const e1 = await fhevm.createEncryptedInput(chAddr, alice.address).add64(nearMax).encrypt();

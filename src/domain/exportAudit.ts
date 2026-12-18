@@ -18,16 +18,15 @@ const FORBIDDEN_PROTO_KEYS = new Set([
 
 function isUnicodeOrControlPad(code: number): boolean {
   return (
-    code === 0x0b ||
-    code === 0x0c ||
-    code === 0x00a0 ||
-    code === 0xfeff ||
-    (code >= 0x2000 && code <= 0x200b) ||
-    code === 0x2028 ||
-    code === 0x2029 ||
-    code === 0x202f ||
+    code <= 0x0020 ||
+    (code >= 0x007f && code <= 0x00a0) ||
+    code === 0x00ad ||
+    (code >= 0x2000 && code <= 0x200f) ||
+    (code >= 0x2028 && code <= 0x202f) ||
     code === 0x205f ||
-    code === 0x3000
+    (code >= 0x2060 && code <= 0x206f) ||
+    code === 0x3000 ||
+    code === 0xfeff
   );
 }
 
@@ -55,8 +54,10 @@ function stripControlChars(raw: string): string {
   for (let i = 0; i < raw.length; i++) {
     const ch = raw[i]!;
     const code = ch.charCodeAt(0);
-    if (isUnicodeOrControlPad(code) || ch === "\t" || ch === "\r" || ch === "\n") {
+    if (ch === "\t" || ch === "\r" || ch === "\n" || code === 0x0b || code === 0x0c) {
       out += " ";
+    } else if (code !== 0x0020 && isUnicodeOrControlPad(code)) {
+      continue;
     } else {
       out += ch;
     }

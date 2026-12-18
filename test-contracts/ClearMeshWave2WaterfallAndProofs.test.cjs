@@ -74,6 +74,13 @@ describe("ClearMesh v2.0 Waterfall, Macro Proof, Anti-Silent-0 & Auditor Suite",
     await armOperator(cUsdt, chAddr, alice);
     await armOperator(cUsdt, chAddr, eve);
 
+    const deadline = (await time.latest()) + 3600;
+    await (
+      await clearinghouse.createCycle([alice.address, bob.address, charlie.address], cUsdtAddr, deadline)
+    ).wait();
+    await (await clearinghouse.connect(bob).optInToCycle(0)).wait();
+    await (await clearinghouse.connect(charlie).optInToCycle(0)).wait();
+
     const encT1 = await fhevm.createEncryptedInput(chAddr, alice.address).add64(40n * ONE_USDT_6).encrypt();
     await (
       await clearinghouse.connect(alice).postMargin(cUsdtAddr, false, encT1.handles[0], encT1.inputProof)
@@ -84,12 +91,7 @@ describe("ClearMesh v2.0 Waterfall, Macro Proof, Anti-Silent-0 & Auditor Suite",
     ).wait();
     const encT3 = await fhevm.createEncryptedInput(chAddr, eve.address).add64(30n * ONE_USDT_6).encrypt();
     await (
-      await clearinghouse.connect(eve).fundDefaultReserve(cUsdtAddr, encT3.handles[0], encT3.inputProof)
-    ).wait();
-
-    const deadline = (await time.latest()) + 3600;
-    await (
-      await clearinghouse.createCycle([alice.address, bob.address, charlie.address], cUsdtAddr, deadline)
+      await clearinghouse.connect(eve).fundCycleDefaultReserve(0, encT3.handles[0], encT3.inputProof)
     ).wait();
 
     const eAB = await fhevm.createEncryptedInput(chAddr, alice.address).add64(60n * ONE_USDT_6).encrypt();
@@ -104,7 +106,14 @@ describe("ClearMesh v2.0 Waterfall, Macro Proof, Anti-Silent-0 & Auditor Suite",
     expect(await clearinghouse.isHandleAllowed(legBeforeWf, bob.address)).to.equal(false);
     expect(await fhevm.userDecryptEbool(legBeforeWf, chAddr, alice)).to.equal(false);
 
-    // Execute 4-tier FHE default waterfall: 40 T1 + 35 T2 + 25 T3 = 100 cUSDT -> uncovered = 0!
+    // Phase 1 (< settlementDeadline): executeDefaultWaterfall MUST revert SettlementWindowStillOpen (HB-23)
+    await expect(clearinghouse.executeDefaultWaterfall(0, alice.address)).to.be.revertedWithCustomError(
+      clearinghouse,
+      "SettlementWindowStillOpen",
+    );
+
+    // Advance into Phase 2 [settlementDeadline, waterfallDeadline): execute 4-tier waterfall -> uncovered = 0!
+    await time.increase(3605);
     await expect(clearinghouse.executeDefaultWaterfall(0, alice.address)).to.emit(
       clearinghouse,
       "DefaultWaterfallExecuted",
@@ -142,13 +151,6 @@ describe("ClearMesh v2.0 Waterfall, Macro Proof, Anti-Silent-0 & Auditor Suite",
     await armOperator(cUsdt, chAddr, bob);
     await armOperator(cUsdt, chAddr, eve);
 
-    const encT1 = await fhevm.createEncryptedInput(chAddr, alice.address).add64(20n * ONE_USDT_6).encrypt();
-    await (await clearinghouse.connect(alice).postMargin(cUsdtAddr, false, encT1.handles[0], encT1.inputProof)).wait();
-    const encT2 = await fhevm.createEncryptedInput(chAddr, alice.address).add64(10n * ONE_USDT_6).encrypt();
-    await (await clearinghouse.connect(alice).postMargin(cUsdtAddr, true, encT2.handles[0], encT2.inputProof)).wait();
-    const encT3 = await fhevm.createEncryptedInput(chAddr, eve.address).add64(15n * ONE_USDT_6).encrypt();
-    await (await clearinghouse.connect(eve).fundDefaultReserve(cUsdtAddr, encT3.handles[0], encT3.inputProof)).wait();
-
     const deadline = (await time.latest()) + 3600;
     await (
       await clearinghouse.createCycleWithWindow(
@@ -158,6 +160,16 @@ describe("ClearMesh v2.0 Waterfall, Macro Proof, Anti-Silent-0 & Auditor Suite",
         600n,
       )
     ).wait();
+    for (const s of [bob, charlie, dave]) {
+      await (await clearinghouse.connect(s).optInToCycle(0)).wait();
+    }
+
+    const encT1 = await fhevm.createEncryptedInput(chAddr, alice.address).add64(20n * ONE_USDT_6).encrypt();
+    await (await clearinghouse.connect(alice).postMargin(cUsdtAddr, false, encT1.handles[0], encT1.inputProof)).wait();
+    const encT2 = await fhevm.createEncryptedInput(chAddr, alice.address).add64(10n * ONE_USDT_6).encrypt();
+    await (await clearinghouse.connect(alice).postMargin(cUsdtAddr, true, encT2.handles[0], encT2.inputProof)).wait();
+    const encT3 = await fhevm.createEncryptedInput(chAddr, eve.address).add64(15n * ONE_USDT_6).encrypt();
+    await (await clearinghouse.connect(eve).fundCycleDefaultReserve(0, encT3.handles[0], encT3.inputProof)).wait();
 
     // Alice -> Charlie 100 (shortfall exceeds 45 reserves!); Bob -> Dave 25 (honest debtor settles)
     const eA = await fhevm.createEncryptedInput(chAddr, alice.address).add64(100n * ONE_USDT_6).encrypt();
@@ -167,6 +179,7 @@ describe("ClearMesh v2.0 Waterfall, Macro Proof, Anti-Silent-0 & Auditor Suite",
 
     await (await clearinghouse.closeCycle(0)).wait();
     await (await clearinghouse.connect(bob).settleNetDeficit(0)).wait();
+    await time.increase(605);
     await (await clearinghouse.executeDefaultWaterfall(0, alice.address)).wait();
 
     // Still uncovered = 55 -> legFundedOk == false, audit == false
@@ -174,13 +187,16 @@ describe("ClearMesh v2.0 Waterfall, Macro Proof, Anti-Silent-0 & Auditor Suite",
     const audit = await runSolventAudit(clearinghouse, 0);
     expect(audit.clearSolvent).to.equal(false);
 
-    // Tier 4 expiry cancel restores Bob (25), Alice T1+T2 (30), and restores T3 (15) to Default Reserve!
+    // Tier 4 waterfallDeadline expiry cancels cycle, refunds Bob (25), Alice T1+T2 (30), and restores T3 (15) to Eve!
     await time.increase(605);
     await (await clearinghouse.cancelExpiredCycle(0)).wait();
     await (await clearinghouse.connect(bob).refundCancelledDeposit(0)).wait();
     await (await clearinghouse.connect(alice).refundCancelledDeposit(0)).wait();
     await (await clearinghouse.restoreDefaultReserveOnCancel(0)).wait();
-    await (await clearinghouse.restoreDefaultReserveOnCancel(0)).wait(); // idempotent repeat
+    await (await clearinghouse.connect(eve).withdrawCycleDefaultReserve(0)).wait();
+    expect(
+      await fhevm.userDecryptEuint(FhevmType.euint64, await cUsdt.confidentialBalanceOf(eve.address), cUsdtAddr, eve),
+    ).to.equal(15n * ONE_USDT_6);
 
     expect(
       await fhevm.userDecryptEuint(FhevmType.euint64, await cUsdt.confidentialBalanceOf(bob.address), cUsdtAddr, bob),
@@ -200,7 +216,7 @@ describe("ClearMesh v2.0 Waterfall, Macro Proof, Anti-Silent-0 & Auditor Suite",
 
     const deadline = (await time.latest()) + 3600;
     await (await clearinghouse.createCycleWithWindow([alice.address, bob.address], cUsdtAddr, deadline, 300n)).wait();
-    expect(await clearinghouse.activeCyclesCount(alice.address)).to.equal(1n);
+    expect(await clearinghouse.activeCyclesCount(alice.address, cUsdtAddr)).to.equal(1n);
 
     const encWd = await fhevm.createEncryptedInput(chAddr, alice.address).add64(10n * ONE_USDT_6).encrypt();
     await expect(
@@ -210,7 +226,7 @@ describe("ClearMesh v2.0 Waterfall, Macro Proof, Anti-Silent-0 & Auditor Suite",
     await (await clearinghouse.closeCycle(0)).wait();
     const audit = await runSolventAudit(clearinghouse, 0);
     await (await clearinghouse.finalizeCycle(0, audit.clearSolvent, audit.decryptionProof)).wait();
-    expect(await clearinghouse.activeCyclesCount(alice.address)).to.equal(0n);
+    expect(await clearinghouse.activeCyclesCount(alice.address, cUsdtAddr)).to.equal(0n);
 
     const encWdAfter = await fhevm.createEncryptedInput(chAddr, alice.address).add64(20n * ONE_USDT_6).encrypt();
     await (
@@ -228,6 +244,8 @@ describe("ClearMesh v2.0 Waterfall, Macro Proof, Anti-Silent-0 & Auditor Suite",
 
     const deadline = (await time.latest()) + 3600;
     await (await clearinghouse.createCycle([alice.address, bob.address, charlie.address], cUsdtAddr, deadline)).wait();
+    await (await clearinghouse.connect(bob).optInToCycle(0)).wait();
+    await (await clearinghouse.connect(charlie).optInToCycle(0)).wait();
 
     // 10k + 9.8k + 9.5k = 29.3k gross -> net = 500 cUSDT (58.6x)
     for (const [from, to, amt] of [
@@ -282,6 +300,8 @@ describe("ClearMesh v2.0 Waterfall, Macro Proof, Anti-Silent-0 & Auditor Suite",
     const { cUsdtAddr, clearinghouse, chAddr } = await deployFixture();
     const deadline = (await time.latest()) + 3600;
     await (await clearinghouse.createCycle([alice.address, bob.address, charlie.address], cUsdtAddr, deadline)).wait();
+    await (await clearinghouse.connect(bob).optInToCycle(0)).wait();
+    await (await clearinghouse.connect(charlie).optInToCycle(0)).wait();
 
     const e0 = await fhevm.createEncryptedInput(chAddr, alice.address).add64(1_000n * ONE_USDT_6).encrypt();
     await (await clearinghouse.connect(alice).submitEncryptedPayable(0, bob.address, e0.handles[0], e0.inputProof)).wait();
@@ -316,6 +336,7 @@ describe("ClearMesh v2.0 Waterfall, Macro Proof, Anti-Silent-0 & Auditor Suite",
 
     const deadline = (await time.latest()) + 3600;
     await (await clearinghouse.createCycle([alice.address, bob.address], cUsdtAddr, deadline)).wait();
+    await (await clearinghouse.connect(bob).optInToCycle(0)).wait();
     const e0 = await fhevm.createEncryptedInput(chAddr, alice.address).add64(250n * ONE_USDT_6).encrypt();
     await (await clearinghouse.connect(alice).submitEncryptedPayable(0, bob.address, e0.handles[0], e0.inputProof)).wait();
     await (await clearinghouse.closeCycle(0)).wait();

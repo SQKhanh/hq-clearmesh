@@ -139,4 +139,41 @@ describe("ClearMesh Security & Export Property Tests (IMP-8..11, HB-2, HB-6, HB-
       { numRuns: 500 },
     );
   });
+
+  it("HB-25: sanitizeCsvCell neutralizes C0/C1 controls & Unicode Bidi/Format prefixes (>=500 runs)", async () => {
+    const controlOrBidiArb = fc.oneof(
+      fc.integer({ min: 0x00, max: 0x1f }).map((c) => String.fromCharCode(c)),
+      fc.integer({ min: 0x7f, max: 0xa0 }).map((c) => String.fromCharCode(c)),
+      fc.constantFrom(
+        "\u00ad",
+        "\u200c",
+        "\u200d",
+        "\u200e",
+        "\u200f",
+        "\u202a",
+        "\u202b",
+        "\u202c",
+        "\u202d",
+        "\u202e",
+        "\u2060",
+        "\ufeff",
+      ),
+    );
+    await fc.assert(
+      fc.property(
+        controlOrBidiArb,
+        fc.constantFrom("=", "+", "-", "@", "\t", "\r", "\v", "\f"),
+        fc.string({ minLength: 1, maxLength: 32 }),
+        (pad, trigger, body) => {
+          const safe = sanitizeCsvCell(`${pad}${trigger}${body}`);
+          expect(safe.startsWith("\"'")).toBe(true);
+          expect(safe.endsWith("\"")).toBe(true);
+          for (const ch of ["\u0000", "\u0008", "\u001f", "\u200c", "\u202e", "\u2060"]) {
+            expect(safe).not.toContain(ch);
+          }
+        },
+      ),
+      { numRuns: 500 },
+    );
+  });
 });

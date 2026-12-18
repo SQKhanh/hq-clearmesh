@@ -121,6 +121,8 @@ describe("ClearMeshClearinghouse FHEVM Suite", function () {
         deadline,
       )
     ).wait();
+    await (await clearinghouse.connect(bob).optInToCycle(0)).wait();
+    await (await clearinghouse.connect(charlie).optInToCycle(0)).wait();
 
     const encAB = await fhevm
       .createEncryptedInput(chAddr, alice.address)
@@ -244,6 +246,9 @@ describe("ClearMeshClearinghouse FHEVM Suite", function () {
         deadline,
       )
     ).wait();
+    for (const s of [bob, charlie, dave]) {
+      await (await clearinghouse.connect(s).optInToCycle(0)).wait();
+    }
 
     // PoC: alice -> charlie: 2^64 - 1, bob -> dave: 1 => sum wraps mod 2^64 to 0!
     const enc1 = await fhevm
@@ -286,6 +291,9 @@ describe("ClearMeshClearinghouse FHEVM Suite", function () {
         deadline,
       )
     ).wait();
+    for (const s of [bob, charlie, dave]) {
+      await (await clearinghouse.connect(s).optInToCycle(0)).wait();
+    }
 
     const e1 = await fhevm
       .createEncryptedInput(chAddr, alice.address)
@@ -362,6 +370,9 @@ describe("ClearMeshClearinghouse FHEVM Suite", function () {
         deadline,
       )
     ).wait();
+    for (const s of [bob, charlie, dave, eve]) {
+      await (await clearinghouse.connect(s).optInToCycle(0)).wait();
+    }
 
     const hcus = [];
     for (const [from, to, amt] of [
@@ -385,6 +396,7 @@ describe("ClearMeshClearinghouse FHEVM Suite", function () {
     await (
       await clearinghouse.createCycle([alice.address, bob.address], cUsdtAddr, deadline)
     ).wait();
+    await (await clearinghouse.connect(bob).optInToCycle(1)).wait();
     const nearMax = MAX_UINT64 - 10n;
     const enc1 = await fhevm.createEncryptedInput(chAddr, alice.address).add64(nearMax).encrypt();
     await (

@@ -1,13 +1,10 @@
 import { getAddress } from "viem";
 import { isValidEvmAddress } from "../adapters/clearinghouseAbi";
 import type { EphemeralCredentialVault } from "../adapters/storageAdapter";
-import { formatMicroUsdt } from "../domain/bigintMath";
+import { assertUint64Range, formatMicroUsdt } from "../domain/bigintMath";
 import { runInteractiveWaterfallStress } from "../domain/waterfallEngine";
 import { recomputeDerivedWorkspace } from "./clearingFixtures";
 import type { ClearingWorkspaceState, PayableProofArtifact } from "./clearingPresets";
-
-const REF_TIER1_MARGIN6 = 2_500_000_000n;
-const REF_TIER2_BUFFER6 = 1_500_000_000n;
 
 export function unlockDeskSessionOp(
   vault: EphemeralCredentialVault,
@@ -127,20 +124,21 @@ export function simulateDefaultWaterfallStressOp(
   shockLabel: string,
   shockAmount6: bigint,
 ): ClearingWorkspaceState {
+  assertUint64Range(shockAmount6);
   if (shockAmount6 <= 0n) {
     throw new RangeError("Stress shock amount must be greater than 0");
   }
   const desk = state.desks.find((d) => d.id === state.activeDeskId);
-  const tier1Margin6 =
-    state.singlePermitActive && desk ? desk.initialMargin6 : REF_TIER1_MARGIN6;
-  const tier2Buffer6 =
-    state.singlePermitActive && desk ? desk.excessBuffer6 : REF_TIER2_BUFFER6;
+  const revealed = state.singlePermitActive && desk !== undefined;
+  const tier1Margin6 = revealed ? desk.initialMargin6 : 0n;
+  const tier2Buffer6 = revealed ? desk.excessBuffer6 : 0n;
   const result = runInteractiveWaterfallStress({
     shockLabel,
     shockAmount6,
     tier1Margin6,
     tier2Buffer6,
     tier3DefaultFund6: state.defaultFund6,
+    tierBreakdownRevealed: revealed,
   });
   const outcomeTag = result.pvpFinalityPreserved
     ? "PvP Finality Preserved (0 peer leaks)"

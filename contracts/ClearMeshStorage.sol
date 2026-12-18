@@ -11,6 +11,8 @@ import {IClearMeshClearinghouse} from "./IClearMeshClearinghouse.sol";
  */
 abstract contract ClearMeshStorage is IClearMeshClearinghouse {
     uint256 public constant MAX_PARTICIPANTS = 16;
+    uint48 public constant MIN_SUBMISSION_WINDOW = 1 minutes;
+    uint48 public constant MAX_SUBMISSION_WINDOW = 30 days;
     uint64 public constant MIN_SETTLEMENT_WINDOW = 1 minutes;
     uint64 public constant MAX_SETTLEMENT_WINDOW = 30 days;
     uint64 public constant DEFAULT_SETTLEMENT_WINDOW = 1 hours;
@@ -20,6 +22,7 @@ abstract contract ClearMeshStorage is IClearMeshClearinghouse {
     mapping(uint256 => EdgeCommitment[]) internal _edges;
     mapping(uint256 => mapping(uint256 => euint64)) internal _edgeAmounts;
     mapping(uint256 => mapping(address => bool)) public isParticipant;
+    mapping(uint256 => mapping(address => bool)) public hasOptedIn;
     mapping(uint256 => mapping(address => euint64)) internal _inflow;
     mapping(uint256 => mapping(address => euint64)) internal _outflow;
     mapping(uint256 => mapping(address => NetPosition)) internal _positions;
@@ -31,12 +34,12 @@ abstract contract ClearMeshStorage is IClearMeshClearinghouse {
     mapping(uint256 => euint64) internal _cycleInitialNetVolume;
     mapping(uint256 => euint64) internal _waterfallDrawn;
     mapping(uint256 => euint64) internal _waterfallTier3Drawn;
+    mapping(uint256 => euint64) internal _cycleDefaultFund;
+    mapping(uint256 => mapping(address => euint64)) internal _cycleDefaultContrib;
 
-    mapping(address => uint256) public activeCyclesCount;
+    mapping(address => mapping(address => uint256)) public activeCyclesCount;
     mapping(address => mapping(address => euint64)) internal _initialMargin;
     mapping(address => mapping(address => euint64)) internal _excessMarginBuffer;
-    mapping(address => euint64) internal _defaultFund;
-    mapping(address => mapping(address => euint64)) internal _defaultFundContrib;
 
     function getCycleMeta(uint256 cycleId)
         external
@@ -57,10 +60,20 @@ abstract contract ClearMeshStorage is IClearMeshClearinghouse {
     function getCycleDeadlines(uint256 cycleId)
         external
         view
-        returns (uint48 submissionDeadline, uint64 settlementWindow, uint64 settlementDeadline)
+        returns (
+            uint48 submissionDeadline,
+            uint64 settlementWindow,
+            uint64 settlementDeadline,
+            uint64 waterfallDeadline
+        )
     {
         Cycle storage c = _requireCycle(cycleId);
-        return (c.submissionDeadline, c.settlementWindow, c.settlementDeadline);
+        return (
+            c.submissionDeadline,
+            c.settlementWindow,
+            c.settlementDeadline,
+            c.waterfallDeadline
+        );
     }
 
     function getCycleParticipants(uint256 cycleId) external view returns (address[] memory) {
@@ -109,13 +122,21 @@ abstract contract ClearMeshStorage is IClearMeshClearinghouse {
     function getMyMarginHandles(address cToken, address participant)
         external
         view
-        returns (euint64 initialMarginHandle, euint64 excessBufferHandle, euint64 defaultContribHandle)
+        returns (euint64 initialMarginHandle, euint64 excessBufferHandle)
     {
         return (
             _initialMargin[cToken][participant],
-            _excessMarginBuffer[cToken][participant],
-            _defaultFundContrib[cToken][participant]
+            _excessMarginBuffer[cToken][participant]
         );
+    }
+
+    function getCycleDefaultReserveHandles(uint256 cycleId, address contributor)
+        external
+        view
+        returns (euint64 cycleFundHandle, euint64 contributorHandle)
+    {
+        _requireCycle(cycleId);
+        return (_cycleDefaultFund[cycleId], _cycleDefaultContrib[cycleId][contributor]);
     }
 
     function getWaterfallDrawnHandle(uint256 cycleId) external view returns (euint64) {

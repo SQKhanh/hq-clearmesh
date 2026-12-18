@@ -10,7 +10,7 @@ ClearMesh eliminates counterparty graph leakage and locks 3x–29x less settleme
 
 | Component | Stack / Verified Address | Purpose |
 |---|---|---|
-| Clearinghouse Core & Wave 2.0 Extensions | `contracts/ClearMeshClearinghouse.sol`, `ClearMeshMarginExtension.sol`, `ClearMeshAuditExtension.sol`, `ClearMeshStorage.sol`, `ClearMeshFheLib.sol`, `IClearMeshClearinghouse.sol` (`ZamaBscConfig`) | $O(1)$ encrypted inflow/outflow accumulation, branchless `FHE.ge`/`FHE.select` netting, 4-tier FHE default waterfall, anti-silent-failure `_legFundedOk`, scoped single-edge auditor `FHE.allow`, and KMS-signed macro efficiency proofs |
+| Clearinghouse Core & Wave 2.1 Security Extensions | `contracts/ClearMeshClearinghouse.sol`, `ClearMeshMarginExtension.sol`, `ClearMeshAuditExtension.sol`, `ClearMeshStorage.sol`, `ClearMeshFheLib.sol`, `IClearMeshClearinghouse.sol` (`ZamaBscConfig`) | $O(1)$ encrypted inflow/outflow accumulation, branchless `FHE.ge`/`FHE.select` netting, opt-in & token-scoped margin locks (`HB-21`), cycle-isolated 4-tier FHE default waterfall (`HB-20`/`HB-22`), 3-phase CLS settlement/waterfall/cancel windows (`HB-23`), anti-silent-failure `_legFundedOk`, scoped single-edge auditor `FHE.allow`, and KMS macro proofs |
 | Token Wrapper & Mock | `contracts/ConfidentialUsdtMock.sol`, `contracts/UsdtMockToken.sol` | OZ `ERC7984ERC20Wrapper` (`18 <-> 6` decimal rate `10^12`, `euint64`-safe) + `ZamaBscConfig` |
 | Live BSC Testnet 97 Anchor | `cUSDCMock`: `0xbD875FBC6048461f703691793049Da082CeF9e78` | Live ERC-7984 mock verified on BSC Testnet Chain ID `97` (`6` decimals) |
 | Live Zama Registry (BSC 97) | `WrappersRegistry`: `0x84c5B9669b1BA109D31096c64AFEF1473Ac4Db43` | Live token-wrapper registry verified on Chain ID `97` |

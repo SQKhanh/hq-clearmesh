@@ -10,7 +10,7 @@ import {ClearMeshStorage} from "./ClearMeshStorage.sol";
 
 /**
  * @title ClearMeshMarginExtension
- * @notice Encrypted margin collateral, 4-tier FHE default waterfall, and scoped auditor disclosure.
+ * @notice Token-scoped margin custody, cycle-isolated 4-tier FHE waterfall, and auditor ACL grants.
  */
 abstract contract ClearMeshMarginExtension is ClearMeshStorage, ReentrancyGuard {
     function postMargin(
@@ -33,26 +33,56 @@ abstract contract ClearMeshMarginExtension is ClearMeshStorage, ReentrancyGuard 
         emit MarginPosted(cToken, msg.sender, isExcessBuffer);
     }
 
-    function fundDefaultReserve(
-        address cToken,
+    function fundCycleDefaultReserve(
+        uint256 cycleId,
         externalEuint64 encryptedAmount,
         bytes calldata inputProof
     ) external nonReentrant {
-        euint64 paid = _pullConfidentialToken(cToken, encryptedAmount, inputProof);
+        Cycle storage c = _requireCycle(cycleId);
+        if (c.state != CycleState.OPEN) revert WrongCycleState(c.state, CycleState.OPEN);
+        if (block.timestamp > c.submissionDeadline) {
+            revert SubmissionDeadlinePassed(c.submissionDeadline, block.timestamp);
+        }
+        euint64 paid = _pullConfidentialToken(address(c.cToken), encryptedAmount, inputProof);
         (, euint64 nextFund) = FHESafeMath.tryIncrease(
-            ClearMeshFheLib.orZero(_defaultFund[cToken]),
+            ClearMeshFheLib.orZero(_cycleDefaultFund[cycleId]),
             paid
         );
         (, euint64 nextContrib) = FHESafeMath.tryIncrease(
-            ClearMeshFheLib.orZero(_defaultFundContrib[cToken][msg.sender]),
+            ClearMeshFheLib.orZero(_cycleDefaultContrib[cycleId][msg.sender]),
             paid
         );
-        _defaultFund[cToken] = nextFund;
-        _defaultFundContrib[cToken][msg.sender] = nextContrib;
+        _cycleDefaultFund[cycleId] = nextFund;
+        _cycleDefaultContrib[cycleId][msg.sender] = nextContrib;
         FHE.allowThis(nextFund);
         FHE.allowThis(nextContrib);
         FHE.allow(nextContrib, msg.sender);
-        emit DefaultReserveFunded(cToken, msg.sender);
+        emit DefaultReserveFunded(cycleId, msg.sender);
+    }
+
+    function withdrawCycleDefaultReserve(uint256 cycleId) external nonReentrant {
+        Cycle storage c = _requireCycle(cycleId);
+        if (c.state != CycleState.SETTLED && c.state != CycleState.CANCELLED) {
+            revert WrongCycleState(c.state, CycleState.SETTLED);
+        }
+        if (c.state == CycleState.CANCELLED) {
+            _restoreDefaultReserveInternal(cycleId);
+        }
+        euint64 contrib = ClearMeshFheLib.orZero(_cycleDefaultContrib[cycleId][msg.sender]);
+        euint64 fund = ClearMeshFheLib.orZero(_cycleDefaultFund[cycleId]);
+        euint64 payout = FHE.min(contrib, fund);
+        euint64 nextFund = FHE.sub(fund, payout);
+        euint64 zeroContrib = FHE.asEuint64(0);
+
+        _cycleDefaultFund[cycleId] = nextFund;
+        _cycleDefaultContrib[cycleId][msg.sender] = zeroContrib;
+        FHE.allowThis(nextFund);
+        FHE.allowThis(zeroContrib);
+        FHE.allow(zeroContrib, msg.sender);
+
+        FHE.allowTransient(payout, address(c.cToken));
+        c.cToken.confidentialTransfer(msg.sender, payout);
+        emit DefaultReserveWithdrawn(cycleId, msg.sender);
     }
 
     function withdrawUnencumberedMargin(
@@ -62,7 +92,7 @@ abstract contract ClearMeshMarginExtension is ClearMeshStorage, ReentrancyGuard 
         bytes calldata inputProof
     ) external nonReentrant {
         if (cToken == address(0)) revert InvalidTokenAddress(cToken);
-        uint256 locks = activeCyclesCount[msg.sender];
+        uint256 locks = activeCyclesCount[msg.sender][cToken];
         if (locks != 0) revert MarginLockedInActiveCycles(locks);
 
         euint64 reqAmt = FHE.fromExternal(encryptedAmount, inputProof);
@@ -86,10 +116,16 @@ abstract contract ClearMeshMarginExtension is ClearMeshStorage, ReentrancyGuard 
     function executeDefaultWaterfall(uint256 cycleId, address defaulter) external nonReentrant {
         Cycle storage c = _requireCycle(cycleId);
         if (c.state != CycleState.CLOSED) revert WrongCycleState(c.state, CycleState.CLOSED);
-        if (block.timestamp > c.settlementDeadline) {
-            revert SettlementDeadlinePassed(c.settlementDeadline, block.timestamp);
+        if (block.timestamp < c.settlementDeadline) {
+            revert SettlementWindowStillOpen(c.settlementDeadline, block.timestamp);
         }
-        if (!isParticipant[cycleId][defaulter]) revert NotParticipant(defaulter);
+        if (block.timestamp >= c.waterfallDeadline) {
+            revert WaterfallDeadlinePassed(c.waterfallDeadline, block.timestamp);
+        }
+        if (!hasOptedIn[cycleId][msg.sender] && msg.sender != c.coordinator) {
+            revert NotParticipant(msg.sender);
+        }
+        if (!hasOptedIn[cycleId][defaulter]) revert ParticipantNotOptedIn(defaulter);
 
         address tok = address(c.cToken);
         NetPosition storage pos = _positions[cycleId][defaulter];
@@ -97,13 +133,13 @@ abstract contract ClearMeshMarginExtension is ClearMeshStorage, ReentrancyGuard 
             pos.remainingDeficit,
             _initialMargin[tok][defaulter],
             _excessMarginBuffer[tok][defaulter],
-            _defaultFund[tok],
+            _cycleDefaultFund[cycleId],
             defaulter
         );
 
         _initialMargin[tok][defaulter] = wf.nextTier1;
         _excessMarginBuffer[tok][defaulter] = wf.nextTier2;
-        _defaultFund[tok] = wf.nextTier3;
+        _cycleDefaultFund[cycleId] = wf.nextTier3;
         pos.remainingDeficit = wf.uncovered;
 
         _applyWaterfallPoolAccounting(cycleId, defaulter, wf);
@@ -113,26 +149,7 @@ abstract contract ClearMeshMarginExtension is ClearMeshStorage, ReentrancyGuard 
     function restoreDefaultReserveOnCancel(uint256 cycleId) external nonReentrant {
         Cycle storage c = _requireCycle(cycleId);
         if (c.state != CycleState.CANCELLED) revert WrongCycleState(c.state, CycleState.CANCELLED);
-
-        euint64 tier3Drawn = ClearMeshFheLib.orZero(_waterfallTier3Drawn[cycleId]);
-        (ebool poolOk, euint64 nextPool) = FHESafeMath.tryDecrease(
-            ClearMeshFheLib.orZero(_poolBalance[cycleId]),
-            tier3Drawn
-        );
-        euint64 restoreAmt = FHE.select(poolOk, tier3Drawn, FHE.asEuint64(0));
-        address tok = address(c.cToken);
-        (, euint64 nextFund) = FHESafeMath.tryIncrease(
-            ClearMeshFheLib.orZero(_defaultFund[tok]),
-            restoreAmt
-        );
-
-        _poolBalance[cycleId] = nextPool;
-        _defaultFund[tok] = nextFund;
-        euint64 zeroVal = FHE.asEuint64(0);
-        _waterfallTier3Drawn[cycleId] = zeroVal;
-        FHE.allowThis(nextPool);
-        FHE.allowThis(nextFund);
-        FHE.allowThis(zeroVal);
+        _restoreDefaultReserveInternal(cycleId);
     }
 
     function grantAuditorReadAccess(uint256 cycleId, uint256 edgeIndex, address auditor) external {
@@ -150,16 +167,41 @@ abstract contract ClearMeshMarginExtension is ClearMeshStorage, ReentrancyGuard 
         emit AuditorDisclosureGranted(cycleId, edgeIndex, msg.sender, auditor);
     }
 
-    function _releaseCycleLocks(Cycle storage c) internal {
+    function _restoreDefaultReserveInternal(uint256 cycleId) internal {
+        if (!FHE.isInitialized(_waterfallTier3Drawn[cycleId])) {
+            return;
+        }
+        euint64 tier3Drawn = _waterfallTier3Drawn[cycleId];
+        (ebool poolOk, euint64 nextPool) = FHESafeMath.tryDecrease(
+            ClearMeshFheLib.orZero(_poolBalance[cycleId]),
+            tier3Drawn
+        );
+        euint64 restoreAmt = FHE.select(poolOk, tier3Drawn, FHE.asEuint64(0));
+        (, euint64 nextFund) = FHESafeMath.tryIncrease(
+            ClearMeshFheLib.orZero(_cycleDefaultFund[cycleId]),
+            restoreAmt
+        );
+
+        _poolBalance[cycleId] = nextPool;
+        _cycleDefaultFund[cycleId] = nextFund;
+        euint64 zeroVal = FHE.asEuint64(0);
+        _waterfallTier3Drawn[cycleId] = zeroVal;
+        FHE.allowThis(nextPool);
+        FHE.allowThis(nextFund);
+        FHE.allowThis(zeroVal);
+    }
+
+    function _releaseCycleLocks(uint256 cycleId, Cycle storage c) internal {
         if (c.locksReleased) {
             return;
         }
         c.locksReleased = true;
+        address tok = address(c.cToken);
         uint256 len = c.participants.length;
         for (uint256 i = 0; i < len; ++i) {
             address p = c.participants[i];
-            if (activeCyclesCount[p] > 0) {
-                activeCyclesCount[p] -= 1;
+            if (hasOptedIn[cycleId][p] && activeCyclesCount[p][tok] > 0) {
+                activeCyclesCount[p][tok] -= 1;
             }
         }
     }

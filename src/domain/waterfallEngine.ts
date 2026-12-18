@@ -1,3 +1,4 @@
+import { MAX_UINT64, assertUint64Range } from "./bigintMath";
 import type {
   InteractiveWaterfallStressResult,
   WaterfallStressScenario,
@@ -150,7 +151,13 @@ export function runInteractiveWaterfallStress(params: {
   readonly tier1Margin6: bigint;
   readonly tier2Buffer6: bigint;
   readonly tier3DefaultFund6: bigint;
+  readonly tierBreakdownRevealed?: boolean;
 }): InteractiveWaterfallStressResult {
+  assertUint64Range(params.shockAmount6);
+  assertUint64Range(params.tier1Margin6);
+  assertUint64Range(params.tier2Buffer6);
+  assertUint64Range(params.tier3DefaultFund6);
+
   const toLo = (v: bigint) => Number(v & 0xffff_ffffn);
   const toHi = (v: bigint) => Number(v >> 32n);
 
@@ -180,7 +187,8 @@ export function runInteractiveWaterfallStress(params: {
   for (let i = 0; i < scenCount; i++) {
     starts[i] = i;
     shocks[i] = i;
-    const scaled = (params.shockAmount6 * BigInt(50 + (i % 101))) / 100n;
+    const rawScaled = (params.shockAmount6 * BigInt(50 + (i % 101))) / 100n;
+    const scaled = rawScaled > MAX_UINT64 ? MAX_UINT64 : rawScaled;
     defLo[i] = toLo(scaled);
     defHi[i] = toHi(scaled);
     t1Lo[i] = toLo(params.tier1Margin6);
@@ -207,6 +215,7 @@ export function runInteractiveWaterfallStress(params: {
   return {
     shockLabel: params.shockLabel,
     shockAmount6: params.shockAmount6,
+    tierBreakdownRevealed: params.tierBreakdownRevealed ?? true,
     tier1Drawn6: singleSummary.tier1DrawnTotal6,
     tier2Drawn6: singleSummary.tier2DrawnTotal6,
     tier3Drawn6: singleSummary.tier3DrawnTotal6,

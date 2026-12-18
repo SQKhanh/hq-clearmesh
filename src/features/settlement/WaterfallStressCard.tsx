@@ -125,11 +125,25 @@ export function WaterfallStressCard({
           </div>
           <div className="flex justify-between">
             <span className="cm-muted">Tier 1 · Defaulter Initial Margin Drawn</span>
-            <span className="font-medium">{formatMicroUsdt(res.tier1Drawn6)} cUSDT</span>
+            <span
+              className={res.tierBreakdownRevealed && workspace.singlePermitActive ? "font-medium" : "cm-muted hash-code"}
+              data-testid="waterfall-tier1-drawn"
+            >
+              {res.tierBreakdownRevealed && workspace.singlePermitActive
+                ? `${formatMicroUsdt(res.tier1Drawn6)} cUSDT`
+                : "ACL_SEALED"}
+            </span>
           </div>
           <div className="flex justify-between">
             <span className="cm-muted">Tier 2 · Defaulter Excess Buffer Drawn</span>
-            <span className="font-medium">{formatMicroUsdt(res.tier2Drawn6)} cUSDT</span>
+            <span
+              className={res.tierBreakdownRevealed && workspace.singlePermitActive ? "font-medium" : "cm-muted hash-code"}
+              data-testid="waterfall-tier2-drawn"
+            >
+              {res.tierBreakdownRevealed && workspace.singlePermitActive
+                ? `${formatMicroUsdt(res.tier2Drawn6)} cUSDT`
+                : "ACL_SEALED"}
+            </span>
           </div>
           <div className="flex justify-between">
             <span className="cm-muted">Tier 3 · Mutualized Default Reserve Drawn</span>
