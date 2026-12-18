@@ -6,7 +6,7 @@ import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984
 
 /**
  * @title IClearMeshClearinghouse
- * @notice Types, events, errors, and external interface for ClearMesh multilateral clearing.
+ * @notice Types, events, errors, and external interface for ClearMesh v2.0 multilateral clearing.
  */
 interface IClearMeshClearinghouse {
     enum CycleState {
@@ -16,6 +16,12 @@ interface IClearMeshClearinghouse {
         CANCELLED
     }
 
+    struct MacroAttestation {
+        bool attested;
+        uint64 clearGrossVolume;
+        uint64 clearNetVolume;
+    }
+
     struct Cycle {
         address coordinator;
         IERC7984 cToken;
@@ -23,8 +29,12 @@ interface IClearMeshClearinghouse {
         uint64 settlementDeadline;
         uint64 settlementWindow;
         CycleState state;
+        bool locksReleased;
         ebool solventAuditHandle;
+        euint64 grossAuditHandle;
+        euint64 netAuditHandle;
         ebool deficitOverflow;
+        MacroAttestation macroAttestation;
         address[] participants;
     }
 
@@ -61,9 +71,26 @@ interface IClearMeshClearinghouse {
     event NetDeficitSettled(uint256 indexed cycleId, address indexed participant);
     event NetSurplusClaimed(uint256 indexed cycleId, address indexed participant);
     event CycleSolventAuditRequested(uint256 indexed cycleId, bytes32 auditHandle);
+    event CycleMacroAuditRequested(
+        uint256 indexed cycleId,
+        bytes32 solventHandle,
+        bytes32 grossHandle,
+        bytes32 netHandle
+    );
+    event CycleMacroFinalized(uint256 indexed cycleId, uint64 clearGrossVolume, uint64 clearNetVolume);
     event CycleSettled(uint256 indexed cycleId);
     event CycleCancelled(uint256 indexed cycleId, uint64 settlementDeadline);
     event CancelledDepositRefunded(uint256 indexed cycleId, address indexed participant);
+    event MarginPosted(address indexed cToken, address indexed participant, bool isExcessBuffer);
+    event DefaultReserveFunded(address indexed cToken, address indexed contributor);
+    event MarginWithdrawn(address indexed cToken, address indexed participant, bool isExcessBuffer);
+    event DefaultWaterfallExecuted(uint256 indexed cycleId, address indexed defaulter);
+    event AuditorDisclosureGranted(
+        uint256 indexed cycleId,
+        uint256 indexed edgeIndex,
+        address indexed grantor,
+        address auditor
+    );
 
     error CycleNotFound(uint256 cycleId);
     error InvalidParticipantCount(uint256 count);
@@ -82,6 +109,10 @@ interface IClearMeshClearinghouse {
     error OperatorExpiredOrNotApproved(address account, address clearinghouse);
     error CycleNotSolvent();
     error SenderNotAllowed();
+    error MarginLockedInActiveCycles(uint256 activeCount);
+    error InvalidEdgeIndex(uint256 edgeIndex);
+    error UnauthorizedAuditorGrant(address caller);
+    error InvalidAuditorAddress(address auditor);
 
     function createCycle(
         address[] calldata participants,
@@ -118,6 +149,10 @@ interface IClearMeshClearinghouse {
     function cancelExpiredCycle(uint256 cycleId) external;
 
     function refundCancelledDeposit(uint256 cycleId) external;
+
+    function executeDefaultWaterfall(uint256 cycleId, address defaulter) external;
+
+    function grantAuditorReadAccess(uint256 cycleId, uint256 edgeIndex, address auditor) external;
 
     function isBoolHandleAllowed(ebool handle, address account) external view returns (bool);
 

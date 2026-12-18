@@ -20,6 +20,9 @@ export interface DeskEntity {
   readonly address: `0x${string}`;
   readonly wrappedBalance6: bigint;
   readonly underlyingBalance18: bigint;
+  readonly initialMargin6: bigint;
+  readonly excessBuffer6: bigint;
+  readonly defaultContrib6: bigint;
 }
 
 export interface RawPayableEdge {
@@ -46,6 +49,7 @@ export interface EncryptedPayableCommitment {
   readonly encryptionMs: number;
   readonly proofSource: ProofSource;
   readonly calldataPreview: `0x${string}`;
+  readonly disclosedAuditors: readonly `0x${string}`[];
   readonly hcuCost: number;
   readonly submittedAtIso: string;
 }
@@ -59,6 +63,7 @@ export interface NetPositionRecord {
   readonly isCreditor: boolean;
   readonly netHandle: `0x${string}`;
   readonly isCreditorHandle: `0x${string}`;
+  readonly legFundedOk: boolean;
   readonly settled: boolean;
 }
 
@@ -94,6 +99,8 @@ export interface AclAuditSummary {
 export interface HcuBudgetReport {
   readonly perPayableHcu: number;
   readonly closeCycleHcu: number;
+  readonly waterfallStepHcu: number;
+  readonly macroAuditHcu: number;
   readonly naiveMatrixHcu: number;
   readonly txSoftCap: number;
   readonly txHardCap: number;
@@ -168,4 +175,31 @@ export interface BscChainSnapshot {
   };
   readonly fetchedAtIso: string;
   readonly errorMessage: string | null;
+}
+
+export interface WaterfallStressScenario {
+  readonly shockMemberIndices: readonly number[];
+}
+
+export interface WaterfallStressSummary {
+  readonly scenarioCount: number;
+  readonly pvpPreservedCount: number;
+  readonly tier4CancelCount: number;
+  readonly totalShortfall6: bigint;
+  readonly tier1DrawnTotal6: bigint;
+  readonly tier2DrawnTotal6: bigint;
+  readonly tier3DrawnTotal6: bigint;
+  readonly uncoveredTotal6: bigint;
+  readonly maxSingleScenarioUncovered6: bigint;
+}
+
+export interface InteractiveWaterfallStressResult {
+  readonly shockLabel: string;
+  readonly shockAmount6: bigint;
+  readonly tier1Drawn6: bigint;
+  readonly tier2Drawn6: bigint;
+  readonly tier3Drawn6: bigint;
+  readonly uncoveredTier4_6: bigint;
+  readonly pvpFinalityPreserved: boolean;
+  readonly monteCarloSummary: WaterfallStressSummary;
 }

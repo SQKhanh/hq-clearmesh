@@ -8,6 +8,11 @@ import {
   verifyIndexedAclKernel,
   type RawAclHandleLog,
 } from "../src/domain/aclAndHcu";
+import {
+  simulateWaterfallStressNaive,
+  solveWaterfallStressKernel,
+  type WaterfallStressScenario,
+} from "../src/domain/waterfallEngine";
 import type { RawPayableEdge } from "../src/domain/types";
 
 const ENTITY_COUNT = 500;
@@ -65,6 +70,49 @@ for (let i = 0; i < HANDLE_COUNT; i++) {
     hcuCost: 135_128,
   });
 }
+
+const WF_SCENARIOS = 1_000;
+const WF_SHOCKS_EACH = 5;
+const wfDeficitsMap = new Map<string, bigint>();
+const wfMarginsMap = new Map<string, bigint>();
+const wfBuffersMap = new Map<string, bigint>();
+const wfDefLo = new Uint32Array(ENTITY_COUNT);
+const wfDefHi = new Uint32Array(ENTITY_COUNT);
+const wfMarLo = new Uint32Array(ENTITY_COUNT);
+const wfMarHi = new Uint32Array(ENTITY_COUNT);
+const wfBufLo = new Uint32Array(ENTITY_COUNT);
+const wfBufHi = new Uint32Array(ENTITY_COUNT);
+for (let m = 0; m < ENTITY_COUNT; m++) {
+  const def = BigInt(((m * 293) % 5_000) + 1_200) * 1_000_000n;
+  const mar = BigInt(((m * 131) % 2_000) + 800) * 1_000_000n;
+  const buf = BigInt(((m * 97) % 1_200) + 400) * 1_000_000n;
+  wfDeficitsMap.set(participants[m]!, def);
+  wfMarginsMap.set(participants[m]!, mar);
+  wfBuffersMap.set(participants[m]!, buf);
+  wfDefLo[m] = Number(def & 0xffff_ffffn);
+  wfDefHi[m] = Number(def >> 32n);
+  wfMarLo[m] = Number(mar & 0xffff_ffffn);
+  wfMarHi[m] = Number(mar >> 32n);
+  wfBufLo[m] = Number(buf & 0xffff_ffffn);
+  wfBufHi[m] = Number(buf >> 32n);
+}
+const wfReserve6 = 8_000_000_000n;
+const wfReserveLo = Number(wfReserve6 & 0xffff_ffffn);
+const wfReserveHi = Number(wfReserve6 >> 32n);
+const wfScenarios: WaterfallStressScenario[] = [];
+const wfStarts = new Uint32Array(WF_SCENARIOS + 1);
+const wfShocks = new Uint16Array(WF_SCENARIOS * WF_SHOCKS_EACH);
+for (let s = 0; s < WF_SCENARIOS; s++) {
+  wfStarts[s] = s * WF_SHOCKS_EACH;
+  const list: number[] = [];
+  for (let k = 0; k < WF_SHOCKS_EACH; k++) {
+    const memberIdx = (s * 17 + k * 73) % ENTITY_COUNT;
+    list.push(memberIdx);
+    wfShocks[s * WF_SHOCKS_EACH + k] = memberIdx;
+  }
+  wfScenarios.push({ shockMemberIndices: list });
+}
+wfStarts[WF_SCENARIOS] = WF_SCENARIOS * WF_SHOCKS_EACH;
 
 describe("ClearMesh Hot-Path Benchmarks (>= 100x speedup)", () => {
   test("Hot Path A: Multilateral Netting Conservation Solver (500 entities x 10,000 payables)", async ({
@@ -134,6 +182,61 @@ describe("ClearMesh Hot-Path Benchmarks (>= 100x speedup)", () => {
     const fastStats = comparison.get("ClearMesh O(H) bitwise Uint32Array kernel");
     const speedup = fastStats.throughput.mean / naiveStats.throughput.mean;
     console.info(`[BENCH_B] speedup = ${speedup.toFixed(2)}x`);
+    expect(speedup).toBeGreaterThanOrEqual(100);
+  }, 60_000);
+
+  test("Hot Path C: 4-Tier FHE Margin Waterfall Stress (1,000 scenarios x 500 members)", async ({
+    bench,
+    expect,
+  }) => {
+    const naiveFn = simulateWaterfallStressNaive;
+    const fastFn = solveWaterfallStressKernel;
+    const localMembers = participants;
+    const localDefs = wfDeficitsMap;
+    const localMars = wfMarginsMap;
+    const localBufs = wfBuffersMap;
+    const localRes = wfReserve6;
+    const localScens = wfScenarios;
+    const localDefLo = wfDefLo;
+    const localDefHi = wfDefHi;
+    const localMarLo = wfMarLo;
+    const localMarHi = wfMarHi;
+    const localBufLo = wfBufLo;
+    const localBufHi = wfBufHi;
+    const localStarts = wfStarts;
+    const localShocks = wfShocks;
+
+    const comparison = await bench.compare(
+      bench("Naive O(S * N) Map/BigInt waterfall stress baseline", () => {
+        const res = naiveFn(localMembers, localDefs, localMars, localBufs, localRes, localScens);
+        if (res.scenarioCount !== WF_SCENARIOS) {
+          throw new Error("Scenario mismatch");
+        }
+      }),
+      bench("ClearMesh O(S * K) epoch-stamped 64-bit CSR kernel", () => {
+        const res = fastFn(
+          ENTITY_COUNT,
+          localDefLo,
+          localDefHi,
+          localMarLo,
+          localMarHi,
+          localBufLo,
+          localBufHi,
+          wfReserveLo,
+          wfReserveHi,
+          localStarts,
+          localShocks,
+        );
+        if (res.scenarioCount !== WF_SCENARIOS) {
+          throw new Error("Scenario mismatch");
+        }
+      }),
+    );
+
+    const naiveStats = comparison.get("Naive O(S * N) Map/BigInt waterfall stress baseline");
+    const fastStats = comparison.get("ClearMesh O(S * K) epoch-stamped 64-bit CSR kernel");
+    const speedup = fastStats.throughput.mean / naiveStats.throughput.mean;
+    console.info(`[BENCH_C] speedup = ${speedup.toFixed(2)}x`);
     expect(speedup).toBeGreaterThanOrEqual(100);
   }, 60_000);
 });

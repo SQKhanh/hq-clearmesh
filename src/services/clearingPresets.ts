@@ -1,5 +1,6 @@
 import { getAddress } from "viem";
 import { formatMicroUsdt } from "../domain/bigintMath";
+import type { InteractiveWaterfallStressResult } from "../domain/waterfallEngine";
 import type {
   AclAuditSummary,
   AuditCertificate,
@@ -37,6 +38,10 @@ export interface ClearingWorkspaceState {
   readonly activeDeskId: string;
   readonly operatorUntilSec: number;
   readonly vaultRevealed: boolean;
+  readonly singlePermitActive: boolean;
+  readonly permitsIssuedCount: number;
+  readonly defaultFund6: bigint;
+  readonly lastWaterfallStress: InteractiveWaterfallStressResult | null;
   readonly commitments: readonly EncryptedPayableCommitment[];
   readonly rawEdges: readonly RawPayableEdge[];
   readonly netPositions: readonly NetPositionRecord[];
@@ -60,6 +65,9 @@ export const DEFAULT_DESKS: readonly DeskEntity[] = [
     address: getAddress("0x11111111111111111111111111111111111111a1"),
     wrappedBalance6: 5_000_000_000n,
     underlyingBalance18: 25_000_000_000_000_000_000_000n,
+    initialMargin6: 2_500_000_000n,
+    excessBuffer6: 1_500_000_000n,
+    defaultContrib6: 1_250_000_000n,
   },
   {
     id: "beta",
@@ -67,6 +75,9 @@ export const DEFAULT_DESKS: readonly DeskEntity[] = [
     address: getAddress("0x22222222222222222222222222222222222222b2"),
     wrappedBalance6: 5_000_000_000n,
     underlyingBalance18: 18_000_000_000_000_000_000_000n,
+    initialMargin6: 2_500_000_000n,
+    excessBuffer6: 1_500_000_000n,
+    defaultContrib6: 1_250_000_000n,
   },
   {
     id: "gamma",
@@ -74,6 +85,9 @@ export const DEFAULT_DESKS: readonly DeskEntity[] = [
     address: getAddress("0x33333333333333333333333333333333333333c3"),
     wrappedBalance6: 5_000_000_000n,
     underlyingBalance18: 20_000_000_000_000_000_000_000n,
+    initialMargin6: 2_500_000_000n,
+    excessBuffer6: 1_500_000_000n,
+    defaultContrib6: 1_250_000_000n,
   },
   {
     id: "delta",
@@ -81,6 +95,9 @@ export const DEFAULT_DESKS: readonly DeskEntity[] = [
     address: getAddress("0x44444444444444444444444444444444444444d4"),
     wrappedBalance6: 4_000_000_000n,
     underlyingBalance18: 14_000_000_000_000_000_000_000n,
+    initialMargin6: 2_500_000_000n,
+    excessBuffer6: 1_500_000_000n,
+    defaultContrib6: 1_250_000_000n,
   },
 ];
 
@@ -181,6 +198,10 @@ export function createInitialWorkspaceSeed(nowSec: number) {
     activeDeskId: "alpha",
     operatorUntilSec: nowSec + 900,
     vaultRevealed: false,
+    singlePermitActive: false,
+    permitsIssuedCount: 0,
+    defaultFund6: 5_000_000_000n,
+    lastWaterfallStress: null,
     rawEdges: INITIAL_EDGES,
     decryptedPositionDeskIds: new Set<string>(),
     lastActionMessage: "Cycle #1 OPEN on BSC Testnet 97 clearing profile.",

@@ -7,7 +7,7 @@ import {IClearMeshClearinghouse} from "./IClearMeshClearinghouse.sol";
 
 /**
  * @title ClearMeshStorage
- * @notice Cycle storage layout, view accessors, and type-agnostic FHE handle ACL inspection.
+ * @notice Storage layout, ACL view inspection, margin/waterfall/macro getters.
  */
 abstract contract ClearMeshStorage is IClearMeshClearinghouse {
     uint256 public constant MAX_PARTICIPANTS = 16;
@@ -18,13 +18,25 @@ abstract contract ClearMeshStorage is IClearMeshClearinghouse {
     uint256 public nextCycleId;
     mapping(uint256 => Cycle) internal _cycles;
     mapping(uint256 => EdgeCommitment[]) internal _edges;
+    mapping(uint256 => mapping(uint256 => euint64)) internal _edgeAmounts;
     mapping(uint256 => mapping(address => bool)) public isParticipant;
     mapping(uint256 => mapping(address => euint64)) internal _inflow;
     mapping(uint256 => mapping(address => euint64)) internal _outflow;
     mapping(uint256 => mapping(address => NetPosition)) internal _positions;
     mapping(uint256 => mapping(address => euint64)) internal _depositedByParticipant;
+    mapping(uint256 => mapping(address => ebool)) internal _legFundedOk;
     mapping(uint256 => euint64) internal _poolBalance;
     mapping(uint256 => euint64) internal _totalRemainingDeficit;
+    mapping(uint256 => euint64) internal _cycleGrossVolume;
+    mapping(uint256 => euint64) internal _cycleInitialNetVolume;
+    mapping(uint256 => euint64) internal _waterfallDrawn;
+    mapping(uint256 => euint64) internal _waterfallTier3Drawn;
+
+    mapping(address => uint256) public activeCyclesCount;
+    mapping(address => mapping(address => euint64)) internal _initialMargin;
+    mapping(address => mapping(address => euint64)) internal _excessMarginBuffer;
+    mapping(address => euint64) internal _defaultFund;
+    mapping(address => mapping(address => euint64)) internal _defaultFundContrib;
 
     function getCycleMeta(uint256 cycleId)
         external
@@ -87,6 +99,38 @@ abstract contract ClearMeshStorage is IClearMeshClearinghouse {
     function getMyDepositHandle(uint256 cycleId, address participant) external view returns (euint64) {
         _requireCycle(cycleId);
         return _depositedByParticipant[cycleId][participant];
+    }
+
+    function getMyLegFundedHandle(uint256 cycleId, address participant) external view returns (ebool) {
+        _requireCycle(cycleId);
+        return _legFundedOk[cycleId][participant];
+    }
+
+    function getMyMarginHandles(address cToken, address participant)
+        external
+        view
+        returns (euint64 initialMarginHandle, euint64 excessBufferHandle, euint64 defaultContribHandle)
+    {
+        return (
+            _initialMargin[cToken][participant],
+            _excessMarginBuffer[cToken][participant],
+            _defaultFundContrib[cToken][participant]
+        );
+    }
+
+    function getWaterfallDrawnHandle(uint256 cycleId) external view returns (euint64) {
+        _requireCycle(cycleId);
+        return _waterfallDrawn[cycleId];
+    }
+
+    function getMacroAttestation(uint256 cycleId) external view returns (MacroAttestation memory) {
+        return _requireCycle(cycleId).macroAttestation;
+    }
+
+    function getEdgeAmountHandle(uint256 cycleId, uint256 edgeIndex) external view returns (euint64) {
+        _requireCycle(cycleId);
+        if (edgeIndex >= _edges[cycleId].length) revert InvalidEdgeIndex(edgeIndex);
+        return _edgeAmounts[cycleId][edgeIndex];
     }
 
     /// @notice Works across any encrypted handle type (ebool, euint64, etc.) without InvalidHandleType revert.

@@ -1,4 +1,5 @@
-import { Command, Moon, ShieldAlert, Sun, Trash2 } from "lucide-react";
+import { Command, KeyRound, Moon, ShieldAlert, Sun, Trash2 } from "lucide-react";
+import type { ZamaSdkRuntimeStatus } from "../../adapters/zamaSdkClient";
 import type { BscChainSnapshot, DeskEntity, TabId, ThemeMode } from "../../domain/types";
 import type { ClearingWorkspaceState } from "../../services/clearingSession";
 
@@ -8,10 +9,12 @@ interface HeaderBarProps {
   readonly theme: ThemeMode;
   readonly onToggleTheme: () => void;
   readonly onOpenPalette: () => void;
+  readonly onUnlockSession: () => void;
   readonly onZeroizeRam: () => void;
   readonly onSelectDesk: (deskId: string) => void;
   readonly workspace: ClearingWorkspaceState;
   readonly chainSnapshot: BscChainSnapshot;
+  readonly sdkMode: ZamaSdkRuntimeStatus["mode"];
 }
 
 const TABS: readonly {
@@ -42,10 +45,12 @@ export function HeaderBar({
   theme,
   onToggleTheme,
   onOpenPalette,
+  onUnlockSession,
   onZeroizeRam,
   onSelectDesk,
   workspace,
   chainSnapshot,
+  sdkMode,
 }: HeaderBarProps) {
   const activeDesk: DeskEntity | undefined = workspace.desks.find(
     (d) => d.id === workspace.activeDeskId,
@@ -109,6 +114,28 @@ export function HeaderBar({
                 ))}
               </select>
             </label>
+
+            <button
+              type="button"
+              onClick={onUnlockSession}
+              data-testid="unlock-session-permit-btn"
+              title={
+                sdkMode === "wallet-eip1193"
+                  ? "Sign 1 EIP-712 KMS permit to unlock Vault, Margin, Edges & Position in RAM"
+                  : "Provision 1 local RAM session permit (peers stay ACL_SEALED)"
+              }
+              className={
+                `${workspace.singlePermitActive ? "cm-pill-ok border" : "cm-btn-primary"} ` +
+                "inline-flex min-h-[44px] items-center gap-1.5 rounded px-3 text-xs font-medium"
+              }
+            >
+              <KeyRound className="h-4 w-4" />
+              <span>
+                {workspace.singlePermitActive
+                  ? "Session Unlocked (O(1))"
+                  : "Unlock Desk Session (1 Permit)"}
+              </span>
+            </button>
 
             <button
               type="button"

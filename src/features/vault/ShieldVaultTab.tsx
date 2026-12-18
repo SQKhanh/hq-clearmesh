@@ -10,6 +10,7 @@ import {
 import type { BscChainSnapshot } from "../../domain/types";
 import type { ClearingWorkspaceState } from "../../services/clearingSession";
 import { BscNetworkPanel } from "./BscNetworkPanel";
+import { MarginEscrowCard } from "./MarginEscrowCard";
 
 interface ShieldVaultTabProps {
   readonly workspace: ClearingWorkspaceState;
@@ -24,7 +25,9 @@ interface ShieldVaultTabProps {
   readonly onWrap: (amount18: bigint) => void;
   readonly onUnwrap: (amount6: bigint) => void;
   readonly onSetOperatorTtl: (ttlSeconds: number) => void;
-  readonly onRevealVault: () => void;
+  readonly onUnlockSession: () => void;
+  readonly onPostMargin: (amount6: bigint, asExcessBuffer: boolean) => void;
+  readonly onFundDefaultReserve: (amount6: bigint) => void;
   readonly onZeroizeRam: () => void;
 }
 
@@ -41,7 +44,9 @@ export default function ShieldVaultTab({
   onWrap,
   onUnwrap,
   onSetOperatorTtl,
-  onRevealVault,
+  onUnlockSession,
+  onPostMargin,
+  onFundDefaultReserve,
   onZeroizeRam,
 }: ShieldVaultTabProps) {
   const [amountInput, setAmountInput] = useState("1000");
@@ -137,7 +142,7 @@ export default function ShieldVaultTab({
               </button>
               <button
                 type="button"
-                onClick={workspace.vaultRevealed ? onZeroizeRam : onRevealVault}
+                onClick={workspace.vaultRevealed ? onZeroizeRam : onUnlockSession}
                 className="cm-btn-ghost inline-flex items-center gap-2 px-4 text-sm font-medium"
               >
                 {workspace.vaultRevealed ? (
@@ -149,14 +154,15 @@ export default function ShieldVaultTab({
                   {workspace.vaultRevealed
                     ? "Hide & Zeroize RAM"
                     : sdkStatus.mode === "wallet-eip1193"
-                      ? "EIP-712 KMS userDecrypt Balance"
-                      : "Local Session Decrypt"}
+                      ? "EIP-712 KMS userDecrypt (1 Permit)"
+                      : "Unlock Desk Session (1 Permit)"}
                 </span>
               </button>
             </div>
             {sdkStatus.mode !== "wallet-eip1193" && (
               <p className="cm-muted text-xs">
-                Local Session Decrypt active in RAM (Connect Wallet EIP-1193 for Onchain KMS EIP-712).
+                1-Permit Local Session Decrypt unlocks Vault, Margin, Owned Edges &amp; Position
+                (Connect Wallet EIP-1193 for Onchain KMS EIP-712).
               </p>
             )}
           </div>
@@ -211,6 +217,13 @@ export default function ShieldVaultTab({
           onInitSdk={onInitSdk}
         />
       </div>
+
+      <MarginEscrowCard
+        workspace={workspace}
+        nowSec={nowSec}
+        onPostMargin={onPostMargin}
+        onFundDefaultReserve={onFundDefaultReserve}
+      />
     </div>
   );
 }

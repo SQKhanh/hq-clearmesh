@@ -1,8 +1,8 @@
 # Formal Invariants & Adversarial Counterexamples — ClearMesh
 
-## 1. Implicit Mathematical & Cryptographic Invariants (`IMP-1..12`)
+## 1. Implicit Mathematical & Cryptographic Invariants (`IMP-1..18`)
 
-Every invariant below is verified by `fast-check` property-based tests (`>= 500` runs per property) in `tests/invariants.prop.test.ts` and `tests/security.prop.test.ts`, AND enforced on-chain in Solidity/Hardhat FHEVM tests in `test-contracts/ClearMeshClearinghouse.test.cjs` and `test-contracts/ClearMeshEscrowAndAcl.test.cjs`.
+Every invariant below is verified by `fast-check` property-based tests (`>= 500` runs per property) in `tests/invariants.prop.test.ts`, `tests/security.prop.test.ts`, `tests/confidentiality.prop.test.ts`, and `tests/waterfallAndWave2.prop.test.ts`, AND enforced on-chain in Solidity/Hardhat FHEVM tests across `test-contracts/ClearMeshClearinghouse.test.cjs`, `test-contracts/ClearMeshEscrowAndAcl.test.cjs`, and `test-contracts/ClearMeshWave2WaterfallAndProofs.test.cjs`.
 
 | ID | Invariant Statement | Formal Expression | Enforcement Layer |
 |---|---|---|---|
@@ -18,6 +18,12 @@ Every invariant below is verified by `fast-check` property-based tests (`>= 500`
 | **IMP-10** | **Cycle State Monotonicity & Anti-Double-Settle** | Transitions follow `OPEN -> CLOSED -> SETTLED` only; `remainingDeficit` and `remainingSurplus` cannot go negative and idempotent retries transfer `0n` | `clearingSession.ts` + `ClearMeshClearinghouse.sol` |
 | **IMP-11** | **RAM-Only Secret Zeroization** | Sensitive key material (`Uint8Array`) overwrites every byte to `0` upon `zeroizeUint8Array()`, leaving `every(b => b === 0)` and zero secrets in `StorageAdapter` | `storageAdapter.ts` |
 | **IMP-12** | **No Self-Obligation & Duplicate-Participant Guard** | $\forall (u, v): u \neq v$, participant sets deduplicated, `address(0)` rejected | `nettingSolver.ts` + `ClearMeshClearinghouse.sol` |
+| **IMP-13** | **4-Tier Waterfall CSR Kernel Exactness** | `solveWaterfallStressKernel(...) === simulateWaterfallStressNaive(...)` across uint64 boundaries & $\sum \text{tiers}_{1..3} + \text{uncovered} = \text{shortfall}$ | `waterfallEngine.ts` + `ClearMeshFheLib.sol` |
+| **IMP-14** | **Waterfall Capacity & PvP Monotonicity** | $0 \le d_1 \le M_1$, $0 \le d_2 \le B_2$, $0 \le d_3 \le F_3$, and $\text{pvpPreserved} \iff \text{uncovered} = 0n$ | `waterfallEngine.ts` + `ClearMeshMarginExtension.sol` |
+| **IMP-15** | **Confidential Margin & Default Reserve Conservation** | Posting Tier-1/2/3 collateral preserves per-desk asset sum `wrapped + initialMargin + excessBuffer + defaultContrib` & updates `defaultFund6` monotonically | `clearingWave2Ops.ts` + `ClearMeshMarginExtension.sol` |
+| **IMP-16** | **Scoped Single-Edge Auditor Non-Leakage** | Granting edge $e^*$ to auditor $a$ via `FHE.allow` reveals only $e^*$ when inspecting as $a$; all $e \neq e^*$ and ungranted auditors see `ACL_SEALED` | `confidentialView.ts` + `ClearMeshMarginExtension.sol` |
+| **IMP-17** | **Single-Permit Cross-Desk Isolation & Atomic Zeroize** | `unlockDeskSessionPermit` unlocks Vault/Margin/Edges/Position solely for `activeDeskId`; switching desks immediately re-seals Vault/Margin/Edges; `zeroizeRam` clears every desk & leg view to `ACL_SEALED` | `clearingSession.ts` + `storageAdapter.ts` |
+| **IMP-18** | **Anti-Silent-Zero ERC-7984 Leg Integrity** | `legVerifyDisplay` returns `ACL_SEALED` when unrevealed, `VERIFIED (paid == due)` only on backed settlement, and `SILENT-0 DEFAULT` when settled with unbacked `_legFundedOk == false` | `confidentialView.ts` + `ClearMeshClearinghouse.sol` |
 
 ---
 

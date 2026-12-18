@@ -1,4 +1,4 @@
-import { CheckCircle2, Download, ExternalLink, Printer, RotateCcw } from "lucide-react";
+import { CheckCircle2, ExternalLink } from "lucide-react";
 import {
   BSC_TESTNET_CUSDC_MOCK,
   BSC_TESTNET_WRAPPERS_REGISTRY,
@@ -6,13 +6,11 @@ import {
 } from "../../adapters/clearinghouseAbi";
 import { buildSettlementDeskViews } from "../../domain/confidentialView";
 import { formatMicroUsdt } from "../../domain/bigintMath";
-import {
-  buildCertificateCsv,
-  buildCertificateJson,
-  buildCertificateMarkdown,
-} from "../../domain/exportAudit";
 import type { AuditCertificate, BscChainSnapshot } from "../../domain/types";
 import type { ClearingWorkspaceState } from "../../services/clearingSession";
+import { AuditorDisclosureCard } from "./AuditorDisclosureCard";
+import { ExportCertificateBar } from "./ExportCertificateBar";
+import { WaterfallStressCard } from "./WaterfallStressCard";
 
 interface AtomicSettlementTabProps {
   readonly workspace: ClearingWorkspaceState;
@@ -20,19 +18,9 @@ interface AtomicSettlementTabProps {
   readonly onSettleActiveDesk: () => void;
   readonly onSettleEntireCycle: () => void;
   readonly onResetCycle: () => void;
+  readonly onRunWaterfallStress: (shockLabel: string, shockAmount6: bigint) => void;
+  readonly onGrantAuditor: (edgeIndex: number, auditorAddress: string) => void;
   readonly buildCertificate: () => AuditCertificate;
-}
-
-function downloadTextFile(filename: string, content: string, mime: string): void {
-  const blob = new Blob([content], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-  URL.revokeObjectURL(url);
 }
 
 export default function AtomicSettlementTab({
@@ -41,6 +29,8 @@ export default function AtomicSettlementTab({
   onSettleActiveDesk,
   onSettleEntireCycle,
   onResetCycle,
+  onRunWaterfallStress,
+  onGrantAuditor,
   buildCertificate,
 }: AtomicSettlementTabProps) {
   const activeDesk = workspace.desks.find((d) => d.id === workspace.activeDeskId)!;
@@ -102,6 +92,7 @@ export default function AtomicSettlementTab({
                   <th className="py-2 pr-3 font-medium">Desk</th>
                   <th className="py-2 pr-3 font-medium">Role</th>
                   <th className="py-2 pr-3 text-right font-medium">Net Transfer</th>
+                  <th className="py-2 pr-3 font-medium">ERC-7984 Leg Verify</th>
                   <th className="py-2 text-right font-medium">Status</th>
                 </tr>
               </thead>
@@ -119,6 +110,21 @@ export default function AtomicSettlementTab({
                         {row.transferDisplay}
                       </span>
                     </td>
+                    <td className="py-2.5 pr-3" data-testid={`leg-verify-${row.deskId}`}>
+                      <span
+                        className={
+                          !row.revealed
+                            ? "cm-muted hash-code"
+                            : row.legVerifyDisplay === "SILENT-0 DEFAULT"
+                              ? "cm-err font-semibold"
+                              : row.legVerifyDisplay === "VERIFIED (paid == due)"
+                                ? "cm-ok font-semibold"
+                                : "cm-muted"
+                        }
+                      >
+                        {row.legVerifyDisplay}
+                      </span>
+                    </td>
                     <td className="py-2.5 text-right font-medium">
                       <span className={row.settled ? "cm-ok" : "cm-muted"}>
                         {row.settled ? "SETTLED" : "PENDING"}
@@ -130,69 +136,10 @@ export default function AtomicSettlementTab({
             </table>
           </div>
 
-          <div className="cm-border no-print flex flex-wrap gap-2 border-t pt-4">
-            <button
-              type="button"
-              onClick={() => {
-                const cert = buildCertificate();
-                downloadTextFile(
-                  `clearmesh-cycle-${cert.cycleId}.json`,
-                  buildCertificateJson(cert),
-                  "application/json;charset=utf-8",
-                );
-              }}
-              className="cm-btn-ghost inline-flex items-center gap-1.5 px-3 text-xs font-medium"
-            >
-              <Download className="h-4 w-4" />
-              <span>Export JSON</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const cert = buildCertificate();
-                downloadTextFile(
-                  `clearmesh-cycle-${cert.cycleId}.csv`,
-                  buildCertificateCsv(cert),
-                  "text/csv;charset=utf-8",
-                );
-              }}
-              className="cm-btn-ghost inline-flex items-center gap-1.5 px-3 text-xs font-medium"
-            >
-              <Download className="h-4 w-4" />
-              <span>Export Safe CSV</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const cert = buildCertificate();
-                downloadTextFile(
-                  `clearmesh-cycle-${cert.cycleId}.md`,
-                  buildCertificateMarkdown(cert),
-                  "text/markdown;charset=utf-8",
-                );
-              }}
-              className="cm-btn-ghost inline-flex items-center gap-1.5 px-3 text-xs font-medium"
-            >
-              <Download className="h-4 w-4" />
-              <span>Export Markdown</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="cm-btn-ghost inline-flex items-center gap-1.5 px-3 text-xs font-medium"
-            >
-              <Printer className="h-4 w-4" />
-              <span>Print / PDF</span>
-            </button>
-            <button
-              type="button"
-              onClick={onResetCycle}
-              className="cm-btn-ghost ml-auto inline-flex items-center gap-1.5 px-3 text-xs font-medium"
-            >
-              <RotateCcw className="h-4 w-4" />
-              <span>New Cycle</span>
-            </button>
-          </div>
+          <ExportCertificateBar
+            buildCertificate={buildCertificate}
+            onResetCycle={onResetCycle}
+          />
         </section>
 
         <section className="cm-panel space-y-4 p-5 lg:col-span-5">
@@ -230,6 +177,16 @@ export default function AtomicSettlementTab({
               <span className="cm-muted">Settlement Escrow Guard</span>
               <span className={workspace.cycleStatus === "SETTLED" ? "cm-ok font-semibold" : "font-semibold"}>
                 {escrowGuardLabel}
+              </span>
+            </div>
+            <div className="cm-border flex items-start justify-between gap-4 border-t pt-2">
+              <span className="cm-muted shrink-0">KMS Macro Attestation</span>
+              <span className="cm-accent text-right font-semibold" data-testid="kms-macro-status">
+                {workspace.cycleStatus === "SETTLED"
+                  ? `Solvent · KMS 3-Handle Ready (0 private leaks)`
+                  : workspace.cycleStatus === "CLOSED"
+                    ? "Public Gross/Net Macro Ready at Finalize"
+                    : "Pending closeCycle"}
               </span>
             </div>
           </div>
@@ -270,6 +227,14 @@ export default function AtomicSettlementTab({
             </div>
           </div>
         </section>
+      </div>
+
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <WaterfallStressCard
+          workspace={workspace}
+          onRunWaterfallStress={onRunWaterfallStress}
+        />
+        <AuditorDisclosureCard workspace={workspace} onGrantAuditor={onGrantAuditor} />
       </div>
     </div>
   );

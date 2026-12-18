@@ -5,15 +5,14 @@ import {FHE, ebool, euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol"
 import {ZamaBscConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
 import {FHESafeMath} from "@openzeppelin/confidential-contracts/utils/FHESafeMath.sol";
-import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {ClearMeshAuditExtension} from "./ClearMeshAuditExtension.sol";
 import {ClearMeshFheLib} from "./ClearMeshFheLib.sol";
-import {ClearMeshStorage} from "./ClearMeshStorage.sol";
 
 /**
  * @title ClearMeshClearinghouse
- * @notice Confidential multilateral netting & atomic ERC-7984 cUSDT clearinghouse on BSC.
+ * @notice Confidential multilateral netting, 4-tier FHE default waterfall, and atomic ERC-7984 settlement.
  */
-contract ClearMeshClearinghouse is ClearMeshStorage, ZamaBscConfig, ReentrancyGuard {
+contract ClearMeshClearinghouse is ClearMeshAuditExtension, ZamaBscConfig {
     function createCycle(
         address[] calldata participants,
         address cToken,
@@ -82,6 +81,11 @@ contract ClearMeshClearinghouse is ClearMeshStorage, ZamaBscConfig, ReentrancyGu
                 initialized: true
             });
 
+            ebool preFunded = FHE.eq(deficit, 0);
+            _legFundedOk[cycleId][p] = preFunded;
+            FHE.allowThis(preFunded);
+            FHE.allow(preFunded, p);
+
             (totalDeficit, anyDeficitOverflow) = ClearMeshFheLib.accumulateTotalDeficit(
                 totalDeficit,
                 anyDeficitOverflow,
@@ -90,6 +94,7 @@ contract ClearMeshClearinghouse is ClearMeshStorage, ZamaBscConfig, ReentrancyGu
         }
 
         _totalRemainingDeficit[cycleId] = totalDeficit;
+        _cycleInitialNetVolume[cycleId] = totalDeficit;
         c.deficitOverflow = anyDeficitOverflow;
         FHE.allowThis(totalDeficit);
         FHE.allowThis(anyDeficitOverflow);
@@ -114,24 +119,21 @@ contract ClearMeshClearinghouse is ClearMeshStorage, ZamaBscConfig, ReentrancyGu
         FHE.allowTransient(due, address(c.cToken));
 
         euint64 paid = c.cToken.confidentialTransferFrom(msg.sender, address(this), due);
-        (
-            euint64 nextDeposit,
-            euint64 newPool,
-            euint64 newDue,
-            euint64 newTotalDue
-        ) = ClearMeshFheLib.recordDepositAndRemaining(
+        ClearMeshFheLib.DepositUpdate memory u = ClearMeshFheLib.recordDepositAndRemaining(
             _depositedByParticipant[cycleId][msg.sender],
             _poolBalance[cycleId],
             due,
             _totalRemainingDeficit[cycleId],
+            _legFundedOk[cycleId][msg.sender],
             paid,
             msg.sender
         );
 
-        _depositedByParticipant[cycleId][msg.sender] = nextDeposit;
-        _poolBalance[cycleId] = newPool;
-        pos.remainingDeficit = newDue;
-        _totalRemainingDeficit[cycleId] = newTotalDue;
+        _depositedByParticipant[cycleId][msg.sender] = u.nextDeposit;
+        _poolBalance[cycleId] = u.newPool;
+        pos.remainingDeficit = u.newDue;
+        _totalRemainingDeficit[cycleId] = u.newTotalDue;
+        _legFundedOk[cycleId][msg.sender] = u.legFundedOk;
         emit NetDeficitSettled(cycleId, msg.sender);
     }
 
@@ -156,61 +158,6 @@ contract ClearMeshClearinghouse is ClearMeshStorage, ZamaBscConfig, ReentrancyGu
         FHE.allowTransient(payout, address(c.cToken));
         c.cToken.confidentialTransfer(msg.sender, payout);
         emit NetSurplusClaimed(cycleId, msg.sender);
-    }
-
-    function requestCycleSolventAudit(uint256 cycleId) external {
-        Cycle storage c = _requireCycle(cycleId);
-        if (c.state != CycleState.CLOSED) revert WrongCycleState(c.state, CycleState.CLOSED);
-        ebool zeroRemaining = FHE.eq(ClearMeshFheLib.orZero(_totalRemainingDeficit[cycleId]), 0);
-        ebool noOverflow = FHE.not(c.deficitOverflow);
-        ebool isSolvent = FHE.and(zeroRemaining, noOverflow);
-        FHE.allowThis(isSolvent);
-        FHE.makePubliclyDecryptable(isSolvent);
-        c.solventAuditHandle = isSolvent;
-        emit CycleSolventAuditRequested(cycleId, ebool.unwrap(isSolvent));
-    }
-
-    function finalizeCycle(
-        uint256 cycleId,
-        bool isSolvent,
-        bytes calldata decryptionProof
-    ) external {
-        Cycle storage c = _requireCycle(cycleId);
-        if (c.state != CycleState.CLOSED) revert WrongCycleState(c.state, CycleState.CLOSED);
-        bytes32[] memory handles = new bytes32[](1);
-        handles[0] = ebool.unwrap(c.solventAuditHandle);
-        FHE.checkSignatures(handles, abi.encode(isSolvent), decryptionProof);
-        if (!isSolvent) revert CycleNotSolvent();
-        c.state = CycleState.SETTLED;
-        emit CycleSettled(cycleId);
-    }
-
-    function cancelExpiredCycle(uint256 cycleId) external {
-        Cycle storage c = _requireCycle(cycleId);
-        if (c.state != CycleState.CLOSED) revert WrongCycleState(c.state, CycleState.CLOSED);
-        if (block.timestamp < c.settlementDeadline) {
-            revert SettlementDeadlineNotReached(c.settlementDeadline, block.timestamp);
-        }
-        c.state = CycleState.CANCELLED;
-        emit CycleCancelled(cycleId, c.settlementDeadline);
-    }
-
-    function refundCancelledDeposit(uint256 cycleId) external nonReentrant {
-        Cycle storage c = _requireCycle(cycleId);
-        if (c.state != CycleState.CANCELLED) revert WrongCycleState(c.state, CycleState.CANCELLED);
-        if (!isParticipant[cycleId][msg.sender]) revert NotParticipant(msg.sender);
-
-        (euint64 zeroDeposit, euint64 nextPool, euint64 payout) = ClearMeshFheLib.computeEscrowRefund(
-            _depositedByParticipant[cycleId][msg.sender],
-            _poolBalance[cycleId],
-            msg.sender
-        );
-        _depositedByParticipant[cycleId][msg.sender] = zeroDeposit;
-        _poolBalance[cycleId] = nextPool;
-
-        FHE.allowTransient(payout, address(c.cToken));
-        c.cToken.confidentialTransfer(msg.sender, payout);
-        emit CancelledDepositRefunded(cycleId, msg.sender);
     }
 
     function _createCycle(
@@ -244,6 +191,7 @@ contract ClearMeshClearinghouse is ClearMeshStorage, ZamaBscConfig, ReentrancyGu
             if (p == address(0)) revert InvalidParticipantAddress(p);
             if (isParticipant[cycleId][p]) revert DuplicateParticipant(p);
             isParticipant[cycleId][p] = true;
+            activeCyclesCount[p] += 1;
             c.participants.push(p);
         }
         emit CycleCreated(cycleId, msg.sender, cToken, len, submissionDeadline);
@@ -264,26 +212,29 @@ contract ClearMeshClearinghouse is ClearMeshStorage, ZamaBscConfig, ReentrancyGu
             _inflow[cycleId][creditor],
             amount
         );
+        euint64 nextGross = ClearMeshFheLib.accumulateGrossVolume(
+            _cycleGrossVolume[cycleId],
+            amount,
+            bothOk
+        );
         _outflow[cycleId][msg.sender] = finalOut;
         _inflow[cycleId][creditor] = finalIn;
+        _cycleGrossVolume[cycleId] = nextGross;
 
         FHE.allowThis(finalOut);
         FHE.allow(finalOut, msg.sender);
         FHE.allowThis(finalIn);
+        FHE.allowThis(nextGross);
         FHE.allowThis(amount);
         FHE.allow(amount, msg.sender);
         FHE.allowThis(bothOk);
         FHE.allow(bothOk, msg.sender);
         FHE.allow(bothOk, creditor);
 
+        uint256 edgeIdx = _edges[cycleId].length;
+        _edgeAmounts[cycleId][edgeIdx] = amount;
         bytes32 edgeHandle = euint64.unwrap(amount);
         _edges[cycleId].push(EdgeCommitment(msg.sender, creditor, edgeHandle, bothOk));
-        emit EncryptedPayableSubmitted(
-            cycleId,
-            msg.sender,
-            creditor,
-            edgeHandle,
-            _edges[cycleId].length - 1
-        );
+        emit EncryptedPayableSubmitted(cycleId, msg.sender, creditor, edgeHandle, edgeIdx);
     }
 }

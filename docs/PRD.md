@@ -29,25 +29,28 @@
 
 1. **Tab 1 — `cUSDT Shield Vault`**
    - Live BSC Testnet Chain ID `97` connection check (`https://bsc-testnet-rpc.publicnode.com`) verifying `cUSDCMock` (`0xbD875FBC6048461f703691793049Da082CeF9e78`) and `ConfidentialTokenWrappersRegistry` (`0x84c5B9669b1BA109D31096c64AFEF1473Ac4Db43`), plus `@zama-fhe/sdk` `bscTestnet` preset inspection.
-   - Wrap / Unwrap BEP-20 USDT/USDC (`18` or `6` decimals) <-> ERC-7984 `cUSDT` (`6` decimals, exact BigInt scaling).
-   - Short-expiry `setOperator` authorization manager (`15m`, `1h`, `24h` max cap, instant revocation).
-   - Local Session Decrypt in volatile RAM with one-click **Zeroize RAM** (or on-chain EIP-712 KMS `userDecrypt` permit when an EVM EIP-1193 wallet is connected).
+   - Wrap / Unwrap BEP-20 USDT (`18` decimals) <-> ERC-7984 `cUSDT` (`6` decimals, exact BigInt scaling).
+   - **Short-Expiry `setOperator` & Pre-Flight Check:** `Operator Armed until HH:MM` vs `Expired — Re-arm Before Settlement` (`15m`, `1h`, `24h` max cap, instant revocation).
+   - **Confidential Margin Collateral Vault (`MarginEscrowCard`):** Post confidential Tier-1 Initial Margin, Tier-2 Excess Buffer, and Tier-3 Mutualized Default Reserve contributions (masked until unlocked).
+   - **Single-Signature $O(1)$ Session Permit:** Top-bar & vault `"Unlock Desk Session (1 Permit)"` unlocks Vault `cUSDT`, Margin/Buffer, Owned Bilateral Edges, Net Position, and Leg Verification in volatile RAM via 1 session permit (while keeping peers `ACL_SEALED`), with atomic **Zeroize RAM** wipe.
 
 2. **Tab 2 — `Encrypted Payables Desk`**
    - Configure or join a Clearing Cycle (`3` to `6` desks, max `16` per cycle on-chain).
    - Encrypt payable amount client-side via `@zama-fhe/sdk` TFHE Web Worker (`externalEuint64` + `inputProof`) and build `submitEncryptedPayable` calldata.
    - Real-time **HCU Transaction Budget** gauge showing constant $O(1)$ HCU per submission (`135,128` HCU baseline) vs quadratic $O(N^2)$ failure threshold.
-   - **Anonymous Commitment Graph** displaying only ciphertext handles (`0x...`) and masked direction — zero plaintext bilateral amounts exposed.
+   - **Anonymous Commitment Graph** displaying ciphertext handles (`0x...`), `Proof Provenance`, and active desk's `"My Amount (Permit)"` ONLY on owned debtor/creditor legs (peer edges remain strictly `[Encrypted euint64 · 0x...]`).
 
 3. **Tab 3 — `FHE Netting & Private Position`**
    - Close clearing cycle (`closeCycle`) computing homomorphic `isCreditor = FHE.ge(inflow, outflow)` and `netAmount = FHE.select(...)`.
    - **Per-Entity Private Decryption:** Each desk decrypts strictly its own `netAmount` & direction.
    - **ACL Isolation Matrix Verifier:** Proves `FHE.isAllowed(handle, participant) === true` for the owner and `ACL_DENIED` (`false`) for every non-owner entity.
-   - **Interactive Canvas Capital Efficiency Chart:** Visualizes Gross Volume vs Net Liquidity Required and Capital Efficiency Multiplier across cycle participants.
+   - **Interactive Canvas Capital Efficiency Chart:** Visualizes Gross Volume vs Net Liquidity Required and Capital Efficiency Multiplier across cycle participants (with unrevealed bars & hovers redacted as `SEALED`).
 
 4. **Tab 4 — `Atomic Net Settlement`**
-   - Net debtors execute single-tx `settleNetDeficit` (subject to active short-expiry `setOperator`); net creditors claim via `claimNetSurplus`.
-   - **Zero-Sum Multilateral Conservation Proof:** Verifies $\sum \text{deficits} = \sum \text{surpluses}$ with `0` micro-USDT residual.
+   - Net debtors execute single-tx `settleNetDeficit` (verifying `ERC-7984 Leg Verify`: `VERIFIED (paid == due)` vs `SILENT-0 DEFAULT` protection against silent 0-value ERC-7984 transfers); net creditors claim via `claimNetSurplus` strictly after `SETTLED` audit.
+   - **Zero-Sum & KMS Macro Efficiency Attestation:** Verifies $\sum \text{deficits} = \sum \text{surpluses}$ with `0` micro-USDT residual alongside public KMS-signed macro metrics (`clearSolvent`, `grossVolume`, `netVolume` with `0` private handles exposed).
+   - **Interactive Stress-Test Default Waterfall (`WaterfallStressCard`):** Branchless 4-Tier simulation (`Tier 1 Defaulter Margin -> Tier 2 Excess Buffer -> Tier 3 Mutualized Reserve -> Tier 4 HB-11 Cancel/Refund`) + `1,000`-scenario Hot Path C CSR Monte Carlo sweep while preserving peer `ACL_SEALED` isolation.
+   - **Scoped Auditor Selective Disclosure (`AuditorDisclosureCard`):** Single-edge debtor/creditor `grantAuditorReadAccess` (`FHE.allow`) + Auditor View Inspector proving ungranted edges return `ACL_DENIED`.
    - **Hardened Audit Certificate Export:** JSON, CSV (formula-injection neutralized), Markdown (HTML-escaped), and Printable Certificate view, alongside BscScan Testnet 97 verification links.
 
 ## 4. Non-Functional & Security Requirements

@@ -10,12 +10,12 @@ ClearMesh eliminates counterparty graph leakage and locks 3x–29x less settleme
 
 | Component | Stack / Verified Address | Purpose |
 |---|---|---|
-| Clearinghouse Contract | `contracts/ClearMeshClearinghouse.sol` (`ZamaBscConfig`) | $O(1)$ encrypted inflow/outflow accumulation, branchless `FHE.ge`/`FHE.select` netting, strict `ACL` grants, zero-sum cUSDT settlement |
+| Clearinghouse Core & Wave 2.0 Extensions | `contracts/ClearMeshClearinghouse.sol`, `ClearMeshMarginExtension.sol`, `ClearMeshAuditExtension.sol`, `ClearMeshStorage.sol`, `ClearMeshFheLib.sol`, `IClearMeshClearinghouse.sol` (`ZamaBscConfig`) | $O(1)$ encrypted inflow/outflow accumulation, branchless `FHE.ge`/`FHE.select` netting, 4-tier FHE default waterfall, anti-silent-failure `_legFundedOk`, scoped single-edge auditor `FHE.allow`, and KMS-signed macro efficiency proofs |
 | Token Wrapper & Mock | `contracts/ConfidentialUsdtMock.sol`, `contracts/UsdtMockToken.sol` | OZ `ERC7984ERC20Wrapper` (`18 <-> 6` decimal rate `10^12`, `euint64`-safe) + `ZamaBscConfig` |
 | Live BSC Testnet 97 Anchor | `cUSDCMock`: `0xbD875FBC6048461f703691793049Da082CeF9e78` | Live ERC-7984 mock verified on BSC Testnet Chain ID `97` (`6` decimals) |
 | Live Zama Registry (BSC 97) | `WrappersRegistry`: `0x84c5B9669b1BA109D31096c64AFEF1473Ac4Db43` | Live token-wrapper registry verified on Chain ID `97` |
 | Client FHE SDK | `@zama-fhe/sdk` (`createConfig`, `bscTestnet`, `web()`) | Web Worker encryption, EIP-712 `userDecrypt`, RAM-only credential lifecycle |
-| Frontend Workstation | Vite + React + TypeScript + Tailwind CSS (Local `:3006`) | 4 institutional tabs (`cUSDT Shield Vault`, `Encrypted Payables Desk`, `FHE Netting & Private Position`, `Atomic Net Settlement`) + `Ctrl/Cmd+K` Palette |
+| Frontend Workstation | Vite + React + TypeScript + Tailwind CSS (Local `:3006`) | 4 institutional tabs (`cUSDT Shield Vault`, `Encrypted Payables Desk`, `FHE Netting & Private Position`, `Atomic Net Settlement`) + `Unlock Desk Session (1 Permit)` ($O(1)$ session unlock) + `Ctrl/Cmd+K` Palette |
 
 ### Avoiding the 6 Zama 2026 FHEVM Pitfalls
 1. **BSC Config Inheritance:** Uses `ZamaBscConfig` from `@fhevm/solidity/config/ZamaConfig.sol` (`@fhevm/solidity >= 0.14.9`), routing Chain ID `97` (`ACL 0x9Adac8...ac36`, `Coprocessor 0x24f6bB...ce08`, `KMSVerifier 0x1F7CAD...cdcB`), Chain ID `56` (BSC Mainnet), and `31337` (Hardhat) — never `ZamaEthereumConfig` (which reverts `ZamaProtocolUnsupported` on BSC).

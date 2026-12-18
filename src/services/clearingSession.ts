@@ -1,12 +1,5 @@
-import { HCU_SUBMIT_PAYABLE_BASE } from "../domain/aclAndHcu";
-import {
-  MAX_OPERATOR_TTL_SECONDS,
-  formatMicroUsdt,
-  quoteUnwrap6To18,
-  quoteWrap18To6,
-  validateOperatorExpiry,
-} from "../domain/bigintMath";
-import type { AuditCertificate, RawPayableEdge } from "../domain/types";
+import { validateOperatorExpiry } from "../domain/bigintMath";
+import type { AuditCertificate } from "../domain/types";
 import { EphemeralCredentialVault } from "../adapters/storageAdapter";
 import {
   INITIAL_EDGES,
@@ -16,11 +9,24 @@ import {
   type PayableProofArtifact,
 } from "./clearingPresets";
 import {
-  cancelExpiredCyclePositions,
   recomputeDerivedWorkspace,
   settleAllCyclePositions,
   settleSingleDeskPosition,
 } from "./clearingFixtures";
+import {
+  setOperatorTtlOp,
+  submitPayableOp,
+  unwrapCUsdtOp,
+  wrapUnderlyingOp,
+} from "./clearingVaultOps";
+import {
+  cancelExpiredCyclePositions,
+  fundMutualDefaultReserveOp,
+  grantAuditorEdgeDisclosureOp,
+  postDeskMarginOp,
+  simulateDefaultWaterfallStressOp,
+  unlockDeskSessionOp,
+} from "./clearingWave2Ops";
 
 export type { ClearingWorkspaceState };
 
@@ -28,6 +34,7 @@ export class ClearingSessionController {
   private vault = new EphemeralCredentialVault();
   private settled = new Map<string, boolean>();
   private proofArtifacts = new Map<number, PayableProofArtifact>();
+  private disclosedAuditors = new Map<number, `0x${string}`[]>();
   private state: ClearingWorkspaceState;
 
   constructor() {
@@ -40,94 +47,96 @@ export class ClearingSessionController {
   }
 
   selectActiveDesk(deskId: string): ClearingWorkspaceState {
+    const changed = deskId !== this.state.activeDeskId;
     this.state = {
       ...this.state,
       activeDeskId: deskId,
+      vaultRevealed: changed ? false : this.state.vaultRevealed,
+      singlePermitActive: changed ? false : this.state.singlePermitActive,
       lastActionMessage: `Switched active signer perspective to ${deskId.toUpperCase()}.`,
     };
     return this.state;
   }
 
-  private applyDeskBalanceDelta(
-    delta18: bigint,
-    delta6: bigint,
-    message: string,
-  ): ClearingWorkspaceState {
-    const desks = this.state.desks.map((desk) => {
-      if (desk.id !== this.state.activeDeskId) {
-        return desk;
-      }
-      if (delta18 < 0n && desk.underlyingBalance18 < -delta18) {
-        throw new RangeError("Insufficient BEP-20 USDT balance for wrap");
-      }
-      if (delta6 < 0n && desk.wrappedBalance6 < -delta6) {
-        throw new RangeError("Insufficient encrypted cUSDT balance for unwrap");
-      }
-      return {
-        ...desk,
-        underlyingBalance18: desk.underlyingBalance18 + delta18,
-        wrappedBalance6: desk.wrappedBalance6 + delta6,
-      };
-    });
-    this.state = recomputeDerivedWorkspace(
-      {
-        ...this.state,
-        desks,
-        lastActionMessage: message,
-      },
+  unlockDeskSessionPermit(walletEip712Used: boolean = false): ClearingWorkspaceState {
+    this.state = unlockDeskSessionOp(
+      this.vault,
+      this.state,
       this.settled,
       this.proofArtifacts,
+      this.disclosedAuditors,
+      walletEip712Used,
+    );
+    return this.state;
+  }
+
+  postDeskMargin(amount6: bigint, isExcessBuffer: boolean = false): ClearingWorkspaceState {
+    this.state = postDeskMarginOp(
+      this.state,
+      this.settled,
+      this.proofArtifacts,
+      this.disclosedAuditors,
+      amount6,
+      isExcessBuffer,
+    );
+    return this.state;
+  }
+
+  fundMutualDefaultReserve(amount6: bigint): ClearingWorkspaceState {
+    this.state = fundMutualDefaultReserveOp(
+      this.state,
+      this.settled,
+      this.proofArtifacts,
+      this.disclosedAuditors,
+      amount6,
+    );
+    return this.state;
+  }
+
+  simulateDefaultWaterfallStress(
+    shockLabel: string,
+    shockAmount6: bigint,
+  ): ClearingWorkspaceState {
+    this.state = simulateDefaultWaterfallStressOp(this.state, shockLabel, shockAmount6);
+    return this.state;
+  }
+
+  grantAuditorEdgeDisclosure(edgeIndex: number, auditorAddr: string): ClearingWorkspaceState {
+    this.state = grantAuditorEdgeDisclosureOp(
+      this.state,
+      this.settled,
+      this.proofArtifacts,
+      this.disclosedAuditors,
+      edgeIndex,
+      auditorAddr,
     );
     return this.state;
   }
 
   wrapUnderlyingToCUsdt(amount18: bigint): ClearingWorkspaceState {
-    const quote = quoteWrap18To6(amount18);
-    if (quote.confidentialOutput6 <= 0n) {
-      throw new RangeError("Wrap amount below minimum 1 micro-cUSDT (10^12 wei)");
-    }
-    return this.applyDeskBalanceDelta(
-      -quote.consumedUnderlying18,
-      quote.confidentialOutput6,
-      `Wrapped ${formatMicroUsdt(quote.confidentialOutput6)} cUSDT (6 decimals).`,
+    this.state = wrapUnderlyingOp(
+      this.state,
+      this.settled,
+      this.proofArtifacts,
+      this.disclosedAuditors,
+      amount18,
     );
+    return this.state;
   }
 
   unwrapCUsdtToUnderlying(amount6: bigint): ClearingWorkspaceState {
-    if (amount6 <= 0n) {
-      throw new RangeError("Unwrap amount must be greater than 0");
-    }
-    const out18 = quoteUnwrap6To18(amount6);
-    return this.applyDeskBalanceDelta(
-      out18,
-      -amount6,
-      `Unwrapped ${formatMicroUsdt(amount6)} cUSDT back to BEP-20 USDT.`,
+    this.state = unwrapCUsdtOp(
+      this.state,
+      this.settled,
+      this.proofArtifacts,
+      this.disclosedAuditors,
+      amount6,
     );
+    return this.state;
   }
 
   setOperatorTtl(ttlSeconds: number): ClearingWorkspaceState {
-    const nowSec = Math.floor(Date.now() / 1000);
-    if (ttlSeconds === 0) {
-      this.state = {
-        ...this.state,
-        operatorUntilSec: 0,
-        lastActionMessage: "Clearinghouse ERC-7984 operator permission revoked.",
-      };
-      return this.state;
-    }
-    if (ttlSeconds > MAX_OPERATOR_TTL_SECONDS) {
-      throw new RangeError(`Operator TTL capped at ${MAX_OPERATOR_TTL_SECONDS}s (24h).`);
-    }
-    const untilSec = nowSec + ttlSeconds;
-    const check = validateOperatorExpiry(nowSec, untilSec);
-    if (!check.valid) {
-      throw new RangeError(check.reason);
-    }
-    this.state = {
-      ...this.state,
-      operatorUntilSec: untilSec,
-      lastActionMessage: `Short-expiry ERC-7984 operator set for ${ttlSeconds}s.`,
-    };
+    this.state = setOperatorTtlOp(this.state, ttlSeconds);
     return this.state;
   }
 
@@ -149,48 +158,14 @@ export class ClearingSessionController {
     amount6: bigint,
     proofArtifact?: PayableProofArtifact,
   ): ClearingWorkspaceState {
-    if (this.state.cycleStatus !== "OPEN") {
-      throw new Error("WrongCycleState: Cycle must be OPEN to submit payables");
-    }
-    const debtor = this.state.desks.find((d) => d.id === this.state.activeDeskId);
-    const creditor = this.state.desks.find((d) => d.id === creditorId);
-    if (!debtor || !creditor || debtor.id === creditor.id) {
-      throw new Error("Invalid debtor or creditor desk");
-    }
-    if (amount6 <= 0n) {
-      throw new RangeError("Encrypted payable amount must be > 0");
-    }
-    if (proofArtifact) {
-      if (proofArtifact.boundCycleId !== this.state.cycleId) {
-        throw new Error(
-          `StaleCycleArtifact: Expected cycle #${proofArtifact.boundCycleId}, active cycle is #${this.state.cycleId}`,
-        );
-      }
-      if (proofArtifact.boundDebtorAddress.toLowerCase() !== debtor.address.toLowerCase()) {
-        throw new Error(
-          `StaleDeskArtifact: Proof bound to ${proofArtifact.boundDebtorAddress}, active debtor is ${debtor.address}`,
-        );
-      }
-      this.proofArtifacts.set(this.state.rawEdges.length, proofArtifact);
-    }
-    const nextEdges: RawPayableEdge[] = [
-      ...this.state.rawEdges,
-      {
-        from: debtor.address,
-        to: creditor.address,
-        amount6,
-      },
-    ];
-    const hcuTxt = HCU_SUBMIT_PAYABLE_BASE.toLocaleString("en-US");
-    const srcLabel = proofArtifact?.proofSource ?? "Local Deterministic Fallback";
-    this.state = recomputeDerivedWorkspace(
-      {
-        ...this.state,
-        rawEdges: nextEdges,
-        lastActionMessage: `Submitted O(1) payable (${hcuTxt} HCU, ${srcLabel}) ${debtor.id} -> ${creditor.id}.`,
-      },
+    this.state = submitPayableOp(
+      this.state,
       this.settled,
       this.proofArtifacts,
+      this.disclosedAuditors,
+      creditorId,
+      amount6,
+      proofArtifact,
     );
     return this.state;
   }
@@ -199,15 +174,21 @@ export class ClearingSessionController {
     if (this.state.cycleStatus !== "OPEN") {
       throw new Error("WrongCycleState: Cycle already closed");
     }
+    const nextDecrypted = new Set(this.state.decryptedPositionDeskIds);
+    if (this.state.singlePermitActive) {
+      nextDecrypted.add(this.state.activeDeskId);
+    }
     this.state = recomputeDerivedWorkspace(
       {
         ...this.state,
         cycleStatus: "CLOSED",
         settlementDeadlineSec: Math.floor(Date.now() / 1000) + 3600,
+        decryptedPositionDeskIds: nextDecrypted,
         lastActionMessage: "Cycle closed: homomorphic FHE.ge + FHE.select netting computed.",
       },
       this.settled,
       this.proofArtifacts,
+      this.disclosedAuditors,
     );
     return this.state;
   }
@@ -231,7 +212,12 @@ export class ClearingSessionController {
   }
 
   settleOrClaimForActiveDesk(): ClearingWorkspaceState {
-    this.state = settleSingleDeskPosition(this.state, this.settled);
+    this.state = settleSingleDeskPosition(
+      this.state,
+      this.settled,
+      this.proofArtifacts,
+      this.disclosedAuditors,
+    );
     return this.state;
   }
 
@@ -246,12 +232,23 @@ export class ClearingSessionController {
     if (!opCheck.valid) {
       throw new Error(`OperatorExpiredOrNotApproved: ${opCheck.reason}`);
     }
-    this.state = settleAllCyclePositions(this.state, this.settled);
+    this.state = settleAllCyclePositions(
+      this.state,
+      this.settled,
+      this.proofArtifacts,
+      this.disclosedAuditors,
+    );
     return this.state;
   }
 
   cancelExpiredCycle(nowSec: number = Math.floor(Date.now() / 1000)): ClearingWorkspaceState {
-    this.state = cancelExpiredCyclePositions(this.state, this.settled, nowSec);
+    this.state = cancelExpiredCyclePositions(
+      this.state,
+      this.settled,
+      nowSec,
+      this.proofArtifacts,
+      this.disclosedAuditors,
+    );
     return this.state;
   }
 
@@ -260,6 +257,7 @@ export class ClearingSessionController {
     this.state = {
       ...this.state,
       vaultRevealed: false,
+      singlePermitActive: false,
       decryptedPositionDeskIds: new Set<string>(),
       ramMaterialActive: this.vault.hasActiveSessionMaterial(),
       zeroizeCount: this.vault.getZeroizeCount(),
@@ -271,6 +269,7 @@ export class ClearingSessionController {
   resetCycle(): ClearingWorkspaceState {
     this.settled = new Map<string, boolean>();
     this.proofArtifacts = new Map<number, PayableProofArtifact>();
+    this.disclosedAuditors = new Map<number, `0x${string}`[]>();
     const nextCycleId = this.state.cycleId + 1;
     this.state = recomputeDerivedWorkspace(
       {
@@ -279,6 +278,9 @@ export class ClearingSessionController {
         cycleStatus: "OPEN",
         settlementDeadlineSec: null,
         rawEdges: INITIAL_EDGES,
+        singlePermitActive: false,
+        vaultRevealed: false,
+        lastWaterfallStress: null,
         decryptedPositionDeskIds: new Set<string>(),
         lastActionMessage: `Started fresh Clearing Cycle #${nextCycleId}.`,
       },

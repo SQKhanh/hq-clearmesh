@@ -2,6 +2,8 @@ import type { AclAuditSummary, AclHandleEntry, HcuBudgetReport } from "./types";
 
 export const HCU_SUBMIT_PAYABLE_BASE = 135_128;
 export const HCU_PER_PARTICIPANT_CLOSE = 84_000;
+export const HCU_WATERFALL_STEP = 148_500;
+export const HCU_MACRO_AUDIT_OP = 52_000;
 export const HCU_NAIVE_MATRIX_CELL = 36_000;
 export const HCU_TX_SOFT_CAP = 5_000_000;
 export const HCU_TX_HARD_CAP = 20_000_000;
@@ -23,6 +25,8 @@ export function estimateCycleHcu(participantCount: number): HcuBudgetReport {
   return {
     perPayableHcu: HCU_SUBMIT_PAYABLE_BASE,
     closeCycleHcu,
+    waterfallStepHcu: HCU_WATERFALL_STEP,
+    macroAuditHcu: HCU_MACRO_AUDIT_OP,
     naiveMatrixHcu,
     txSoftCap: HCU_TX_SOFT_CAP,
     txHardCap: HCU_TX_HARD_CAP,

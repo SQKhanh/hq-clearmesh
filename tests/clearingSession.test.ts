@@ -86,4 +86,42 @@ describe("ClearingSessionController Lifecycle & Guards", () => {
     expect(cancelled.desks.find((d) => d.id === "alpha")!.wrappedBalance6).toBe(initialBal);
     expect(() => ctrl.settleOrClaimForActiveDesk()).toThrow(/WrongCycleState/);
   });
+
+  it("Wave 2.0: 1-permit session, margin escrow, waterfall stress, and scoped auditor FHE.allow", () => {
+    const ctrl = new ClearingSessionController();
+    const s1 = ctrl.unlockDeskSessionPermit(false);
+    expect(s1.singlePermitActive).toBe(true);
+    expect(s1.vaultRevealed).toBe(true);
+    expect(s1.permitsIssuedCount).toBe(1);
+
+    // Switching perspective seals Vault & single-permit state for peer desk
+    const switched = ctrl.selectActiveDesk("beta");
+    expect(switched.singlePermitActive).toBe(false);
+    expect(switched.vaultRevealed).toBe(false);
+
+    ctrl.selectActiveDesk("alpha");
+    ctrl.unlockDeskSessionPermit(false);
+    const posted = ctrl.postDeskMargin(500_000_000n, false);
+    const alpha = posted.desks.find((d) => d.id === "alpha")!;
+    expect(alpha.initialMargin6).toBe(3_000_000_000n);
+    expect(alpha.wrappedBalance6).toBe(4_500_000_000n);
+
+    const funded = ctrl.fundMutualDefaultReserve(250_000_000n);
+    expect(funded.defaultFund6).toBe(5_250_000_000n);
+
+    // Edge #0 is Alpha -> Beta: Alpha can grant auditor, but Edge #1 (Beta -> Gamma) reverts
+    const auditor = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
+    const granted = ctrl.grantAuditorEdgeDisclosure(0, auditor);
+    expect(granted.commitments[0]!.disclosedAuditors).toContain(auditor);
+    expect(() => ctrl.grantAuditorEdgeDisclosure(1, auditor)).toThrow(/UnauthorizedAuditorGrant/);
+
+    const stressed = ctrl.simulateDefaultWaterfallStress("Tier-3 Stress", 7_200_000_000n);
+    expect(stressed.lastWaterfallStress?.pvpFinalityPreserved).toBe(true);
+    expect(stressed.lastWaterfallStress?.tier3Drawn6).toBeGreaterThan(0n);
+
+    const wiped = ctrl.zeroizeRam();
+    expect(wiped.singlePermitActive).toBe(false);
+    expect(wiped.vaultRevealed).toBe(false);
+    expect(wiped.decryptedPositionDeskIds.size).toBe(0);
+  });
 });

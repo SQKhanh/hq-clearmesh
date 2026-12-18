@@ -16,5 +16,6 @@ ClearMesh decouples all non-secret UI state persistence behind the `StorageAdapt
 ## 3. Scaling HCU & Concurrent Clearing Cycles
 
 - **Cycle Partitioning:** Capping `MAX_PARTICIPANTS = 16` per clearinghouse cycle bounds `closeCycle()` HCU strictly linearly ($O(N)$), preventing per-block or per-tx HCU ceiling exhaustion while allowing arbitrary desk count across sharded sub-cycles or hierarchical netting tiers.
+- **Single-Signature Session Permits & Margin Lock Accounting:** ClearMesh consolidates $O(M)$ manual decryption requests into one EIP-712 KMS permit (`Unlock Desk Session (1 Permit)`) scoped strictly per signer perspective in volatile RAM, while tracking `activeCyclesCount` on-chain so unencumbered confidential margin can only be withdrawn cleanly between settled/cancelled cycles.
 - **Batch Submission:** Market makers with high trade frequency can pre-net intra-desk bilateral sub-legs locally before submitting one encrypted net bilateral obligation per counterparty pair per cycle window.
 - **Relayer Backpressure:** Async RPC/relayer calls route through `AbortController` cancellation + monotonic `reqIdRef` versioning so rapid desk switches or cycle refreshes never apply stale state or leak pending Web Worker memory.

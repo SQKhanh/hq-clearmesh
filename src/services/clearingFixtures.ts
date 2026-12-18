@@ -34,6 +34,7 @@ export function recomputeDerivedWorkspace(
   base: BaseWorkspaceInput,
   settledMap: ReadonlyMap<string, boolean>,
   proofMap: ReadonlyMap<number, PayableProofArtifact> = new Map(),
+  disclosedMap: ReadonlyMap<number, readonly `0x${string}`[]> = new Map(),
 ): ClearingWorkspaceState {
   const deskByAddr = new Map(
     base.desks.map((d, idx) => [
@@ -74,6 +75,7 @@ export function recomputeDerivedWorkspace(
       encryptionMs: proof?.encryptionMs ?? 0,
       proofSource: proof?.proofSource ?? "Cycle Preset Ciphertext",
       calldataPreview: calldata,
+      disclosedAuditors: disclosedMap.get(idx) ?? [],
       hcuCost: HCU_SUBMIT_PAYABLE_BASE,
       submittedAtIso: new Date(1_760_000_000_000 + idx * 15_000).toISOString(),
     };
@@ -117,7 +119,8 @@ export function recomputeDerivedWorkspace(
       isCreditor,
       netHandle,
       isCreditorHandle: isCredHandle,
-      settled: settledMap.get(desk.address) ?? false,
+      legFundedOk: netAmount6 === 0n || settledMap.get(desk.address) === true,
+      settled: settledMap.get(desk.address) === true,
     };
   });
 
@@ -150,6 +153,8 @@ export function recomputeDerivedWorkspace(
 export function settleSingleDeskPosition(
   state: ClearingWorkspaceState,
   settledMap: Map<string, boolean>,
+  proofMap: ReadonlyMap<number, PayableProofArtifact> = new Map(),
+  disclosedMap: ReadonlyMap<number, readonly `0x${string}`[]> = new Map(),
 ): ClearingWorkspaceState {
   if (state.cycleStatus !== "CLOSED") {
     throw new Error(`WrongCycleState: Expected CLOSED cycle, got ${state.cycleStatus}`);
@@ -206,12 +211,16 @@ export function settleSingleDeskPosition(
         : `Settled ${formatMicroUsdt(pos.netAmount6)} cUSDT net deficit atomically.`,
     },
     settledMap,
+    proofMap,
+    disclosedMap,
   );
 }
 
 export function settleAllCyclePositions(
   state: ClearingWorkspaceState,
   settledMap: Map<string, boolean>,
+  proofMap: ReadonlyMap<number, PayableProofArtifact> = new Map(),
+  disclosedMap: ReadonlyMap<number, readonly `0x${string}`[]> = new Map(),
 ): ClearingWorkspaceState {
   const debtors = state.netPositions.filter((p) => !p.isCreditor && p.netAmount6 > 0n);
   const creditors = state.netPositions.filter((p) => p.isCreditor && p.netAmount6 > 0n);
@@ -253,36 +262,7 @@ export function settleAllCyclePositions(
       lastActionMessage: "All multilateral net deficits and surpluses settled atomically (0 residual).",
     },
     settledMap,
-  );
-}
-
-export function cancelExpiredCyclePositions(
-  state: ClearingWorkspaceState,
-  settledMap: Map<string, boolean>,
-  nowSec: number,
-): ClearingWorkspaceState {
-  if (state.cycleStatus !== "CLOSED") {
-    throw new Error("WrongCycleState: Only CLOSED cycles can be cancelled on expiry");
-  }
-  if (state.settlementDeadlineSec === null || nowSec < state.settlementDeadlineSec) {
-    throw new Error("SettlementDeadlineNotReached: Settlement window still active");
-  }
-  const refundedDesks = state.desks.map((d) => {
-    const pos = state.netPositions.find((p) => p.address === d.address);
-    const refund = pos && !pos.isCreditor && pos.settled ? pos.netAmount6 : 0n;
-    return {
-      ...d,
-      wrappedBalance6: d.wrappedBalance6 + refund,
-    };
-  });
-  settledMap.clear();
-  return recomputeDerivedWorkspace(
-    {
-      ...state,
-      desks: refundedDesks,
-      cycleStatus: "CANCELLED",
-      lastActionMessage: "Expired cycle cancelled; escrowed debtor deposits refunded.",
-    },
-    settledMap,
+    proofMap,
+    disclosedMap,
   );
 }

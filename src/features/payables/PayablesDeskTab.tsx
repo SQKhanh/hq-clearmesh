@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Lock, Send } from "lucide-react";
 import { HCU_TX_SOFT_CAP } from "../../domain/aclAndHcu";
 import { parseDecimalToMicroUsdt } from "../../domain/bigintMath";
+import { buildEdgeDisclosureViews } from "../../domain/confidentialView";
 import type { ClearingWorkspaceState } from "../../services/clearingSession";
 
 interface PayablesDeskTabProps {
@@ -49,6 +50,13 @@ export default function PayablesDeskTab({
   };
 
   const latestEdge = workspace.commitments[workspace.commitments.length - 1];
+  const edgeViews = buildEdgeDisclosureViews(
+    workspace.desks,
+    workspace.rawEdges,
+    workspace.commitments,
+    workspace.singlePermitActive,
+    workspace.activeDeskId,
+  );
 
   return (
     <div className="space-y-5">
@@ -181,36 +189,46 @@ export default function PayablesDeskTab({
                   <th className="py-2 pr-3 font-medium">Debtor</th>
                   <th className="py-2 pr-3 font-medium">Creditor</th>
                   <th className="py-2 pr-3 font-medium">Ciphertext Handle (euint64)</th>
+                  <th className="py-2 pr-3 font-medium">My Amount (Permit)</th>
                   <th className="py-2 pr-3 font-medium">Proof Provenance</th>
                   <th className="py-2 text-right font-medium">HCU</th>
                 </tr>
               </thead>
               <tbody>
-                {workspace.commitments.map((edge) => (
-                  <tr key={edge.id} className="cm-border border-b">
-                    <td className="py-2.5 pr-3 tabular-num">{edge.index + 1}</td>
-                    <td className="py-2.5 pr-3 font-medium">{edge.debtorLabel.split(" ")[1]}</td>
-                    <td className="py-2.5 pr-3 font-medium">{edge.creditorLabel.split(" ")[1]}</td>
-                    <td className="hash-code py-2.5 pr-3">
-                      {edge.ciphertextHandle.slice(0, 12)}...{edge.ciphertextHandle.slice(-6)}
-                    </td>
-                    <td className="py-2.5 pr-3 tabular-num">
-                      <div className="font-medium">
-                        {edge.proofSource === "Live @zama-fhe/sdk TFHE Worker"
-                          ? "Live TFHE Worker"
-                          : edge.proofSource === "Cycle Preset Ciphertext"
-                            ? "SEALED (Preset)"
-                            : "Local Fallback"}
-                      </div>
-                      <div className="cm-muted">
-                        {edge.inputProofBytes}B proof · {edge.encryptionMs}ms
-                      </div>
-                    </td>
-                    <td className="py-2.5 text-right tabular-num">
-                      {edge.hcuCost.toLocaleString("en-US")}
-                    </td>
-                  </tr>
-                ))}
+                {workspace.commitments.map((edge, idx) => {
+                  const view = edgeViews[idx];
+                  const unlocked = view?.accessStatus === "PARTY_UNLOCKED";
+                  return (
+                    <tr key={edge.id} className="cm-border border-b">
+                      <td className="py-2.5 pr-3 tabular-num">{edge.index + 1}</td>
+                      <td className="py-2.5 pr-3 font-medium">{edge.debtorLabel.split(" ")[1]}</td>
+                      <td className="py-2.5 pr-3 font-medium">{edge.creditorLabel.split(" ")[1]}</td>
+                      <td className="hash-code py-2.5 pr-3">
+                        {edge.ciphertextHandle.slice(0, 12)}...{edge.ciphertextHandle.slice(-6)}
+                      </td>
+                      <td className="py-2.5 pr-3 tabular-num" data-testid={`edge-amt-${edge.index}`}>
+                        <span className={unlocked ? "cm-ok font-semibold" : "cm-muted hash-code"}>
+                          {view?.amountDisplay ?? "ACL_SEALED"}
+                        </span>
+                      </td>
+                      <td className="py-2.5 pr-3 tabular-num">
+                        <div className="font-medium">
+                          {edge.proofSource === "Live @zama-fhe/sdk TFHE Worker"
+                            ? "Live TFHE Worker"
+                            : edge.proofSource === "Cycle Preset Ciphertext"
+                              ? "SEALED (Preset)"
+                              : "Local Fallback"}
+                        </div>
+                        <div className="cm-muted">
+                          {edge.inputProofBytes}B proof · {edge.encryptionMs}ms
+                        </div>
+                      </td>
+                      <td className="py-2.5 text-right tabular-num">
+                        {edge.hcuCost.toLocaleString("en-US")}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

@@ -6,11 +6,34 @@ import {FHESafeMath} from "@openzeppelin/confidential-contracts/utils/FHESafeMat
 
 /**
  * @title ClearMeshFheLib
- * @notice Homomorphic overflow-safe accumulation, branchless netting, and ACL primitives.
+ * @notice Homomorphic overflow-safe accumulation, 4-tier waterfall, netting, and ACL helpers.
  */
 library ClearMeshFheLib {
+    struct WaterfallOutcome {
+        euint64 nextTier1;
+        euint64 nextTier2;
+        euint64 nextTier3;
+        euint64 tier12Drawn;
+        euint64 tier3Drawn;
+        euint64 totalAbsorbed;
+        euint64 uncovered;
+        ebool fullyCovered;
+    }
+
+    struct DepositUpdate {
+        euint64 nextDeposit;
+        euint64 newPool;
+        euint64 newDue;
+        euint64 newTotalDue;
+        ebool legFundedOk;
+    }
+
     function orZero(euint64 value) internal returns (euint64) {
         return FHE.isInitialized(value) ? value : FHE.asEuint64(0);
+    }
+
+    function orFalse(ebool value) internal returns (ebool) {
+        return FHE.isInitialized(value) ? value : FHE.asEbool(false);
     }
 
     function safeAccumulatePair(
@@ -23,6 +46,16 @@ library ClearMeshFheLib {
         bothOk = FHE.and(okOut, okIn);
         finalOut = FHE.select(bothOk, nextOut, prevOut);
         finalIn = FHE.select(bothOk, nextIn, prevIn);
+    }
+
+    function accumulateGrossVolume(
+        euint64 prevGross,
+        euint64 amount,
+        ebool edgeAccepted
+    ) internal returns (euint64) {
+        euint64 base = orZero(prevGross);
+        (ebool okGross, euint64 nextGross) = FHESafeMath.tryIncrease(base, amount);
+        return FHE.select(FHE.and(edgeAccepted, okGross), nextGross, base);
     }
 
     function computeAndAllowNet(
@@ -70,28 +103,24 @@ library ClearMeshFheLib {
         euint64 prevPool,
         euint64 due,
         euint64 prevTotalDue,
+        ebool prevLegFundedOk,
         euint64 paid,
         address sender
-    )
-        internal
-        returns (
-            euint64 nextDeposit,
-            euint64 newPool,
-            euint64 newDue,
-            euint64 newTotalDue
-        )
-    {
-        (, nextDeposit) = FHESafeMath.tryIncrease(orZero(prevDeposit), paid);
-        (, newPool) = FHESafeMath.tryIncrease(orZero(prevPool), paid);
-        newDue = FHE.sub(due, paid);
-        (, newTotalDue) = FHESafeMath.tryDecrease(orZero(prevTotalDue), paid);
+    ) internal returns (DepositUpdate memory res) {
+        (, res.nextDeposit) = FHESafeMath.tryIncrease(orZero(prevDeposit), paid);
+        (, res.newPool) = FHESafeMath.tryIncrease(orZero(prevPool), paid);
+        res.newDue = FHE.sub(due, paid);
+        (, res.newTotalDue) = FHESafeMath.tryDecrease(orZero(prevTotalDue), paid);
+        res.legFundedOk = FHE.or(orFalse(prevLegFundedOk), FHE.eq(res.newDue, 0));
 
-        FHE.allowThis(nextDeposit);
-        FHE.allow(nextDeposit, sender);
-        FHE.allowThis(newPool);
-        FHE.allowThis(newDue);
-        FHE.allow(newDue, sender);
-        FHE.allowThis(newTotalDue);
+        FHE.allowThis(res.nextDeposit);
+        FHE.allow(res.nextDeposit, sender);
+        FHE.allowThis(res.newPool);
+        FHE.allowThis(res.newDue);
+        FHE.allow(res.newDue, sender);
+        FHE.allowThis(res.newTotalDue);
+        FHE.allowThis(res.legFundedOk);
+        FHE.allow(res.legFundedOk, sender);
     }
 
     function computeEscrowRefund(
@@ -108,5 +137,44 @@ library ClearMeshFheLib {
         FHE.allowThis(zeroDeposit);
         FHE.allow(zeroDeposit, sender);
         FHE.allowThis(nextPool);
+    }
+
+    function applyDefaultWaterfallStep(
+        euint64 rawShortfall,
+        euint64 rawTier1Margin,
+        euint64 rawTier2Buffer,
+        euint64 rawTier3Fund,
+        address defaulter
+    ) internal returns (WaterfallOutcome memory out) {
+        euint64 shortfall = orZero(rawShortfall);
+        euint64 tier1 = orZero(rawTier1Margin);
+        euint64 tier2 = orZero(rawTier2Buffer);
+        euint64 tier3 = orZero(rawTier3Fund);
+
+        euint64 absorb1 = FHE.min(shortfall, tier1);
+        out.nextTier1 = FHE.sub(tier1, absorb1);
+        euint64 rem1 = FHE.sub(shortfall, absorb1);
+
+        euint64 absorb2 = FHE.min(rem1, tier2);
+        out.nextTier2 = FHE.sub(tier2, absorb2);
+        euint64 rem2 = FHE.sub(rem1, absorb2);
+
+        out.tier3Drawn = FHE.min(rem2, tier3);
+        out.nextTier3 = FHE.sub(tier3, out.tier3Drawn);
+        out.uncovered = FHE.sub(rem2, out.tier3Drawn);
+
+        out.tier12Drawn = FHE.add(absorb1, absorb2);
+        out.totalAbsorbed = FHE.sub(shortfall, out.uncovered);
+        out.fullyCovered = FHE.eq(out.uncovered, 0);
+
+        FHE.allowThis(out.nextTier1);
+        FHE.allow(out.nextTier1, defaulter);
+        FHE.allowThis(out.nextTier2);
+        FHE.allow(out.nextTier2, defaulter);
+        FHE.allowThis(out.nextTier3);
+        FHE.allowThis(out.uncovered);
+        FHE.allow(out.uncovered, defaulter);
+        FHE.allowThis(out.fullyCovered);
+        FHE.allow(out.fullyCovered, defaulter);
     }
 }

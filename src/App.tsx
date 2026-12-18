@@ -23,10 +23,12 @@ export default function App() {
         theme={ctrl.theme}
         onToggleTheme={ctrl.toggleTheme}
         onOpenPalette={() => ctrl.setPaletteOpen(true)}
+        onUnlockSession={() => void ctrl.unlockSessionWithPermit()}
         onZeroizeRam={() => ctrl.runSessionMutation((s) => s.zeroizeRam())}
         onSelectDesk={(id) => ctrl.runSessionMutation((s) => s.selectActiveDesk(id))}
         workspace={ctrl.workspace}
         chainSnapshot={ctrl.chainSnapshot}
+        sdkMode={ctrl.sdkStatus.mode}
       />
 
       <main className="mx-auto max-w-7xl space-y-4 px-4 py-5">
@@ -68,7 +70,13 @@ export default function App() {
             onWrap={(amt18) => ctrl.runSessionMutation((s) => s.wrapUnderlyingToCUsdt(amt18))}
             onUnwrap={(amt6) => ctrl.runSessionMutation((s) => s.unwrapCUsdtToUnderlying(amt6))}
             onSetOperatorTtl={(ttl) => ctrl.runSessionMutation((s) => s.setOperatorTtl(ttl))}
-            onRevealVault={() => void ctrl.revealVaultWithDecryptMode()}
+            onUnlockSession={() => void ctrl.unlockSessionWithPermit()}
+            onPostMargin={(amt6, isExcess) =>
+              ctrl.runSessionMutation((s) => s.postDeskMargin(amt6, isExcess))
+            }
+            onFundDefaultReserve={(amt6) =>
+              ctrl.runSessionMutation((s) => s.fundMutualDefaultReserve(amt6))
+            }
             onZeroizeRam={() => ctrl.runSessionMutation((s) => s.zeroizeRam())}
           />
         )}
@@ -105,6 +113,12 @@ export default function App() {
               }
               onSettleEntireCycle={() => ctrl.runSessionMutation((s) => s.settleEntireCycle())}
               onResetCycle={() => ctrl.runSessionMutation((s) => s.resetCycle())}
+              onRunWaterfallStress={(label, shock6) =>
+                ctrl.runSessionMutation((s) => s.simulateDefaultWaterfallStress(label, shock6))
+              }
+              onGrantAuditor={(edgeIdx, auditor) =>
+                ctrl.runSessionMutation((s) => s.grantAuditorEdgeDisclosure(edgeIdx, auditor))
+              }
               buildCertificate={ctrl.buildCertificate}
             />
           </Suspense>
