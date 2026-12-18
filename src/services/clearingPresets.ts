@@ -1,5 +1,7 @@
+import { formatMicroUsdt } from "../domain/bigintMath";
 import type {
   AclAuditSummary,
+  AuditCertificate,
   CycleStatus,
   DeskEntity,
   EncryptedPayableCommitment,
@@ -7,10 +9,16 @@ import type {
   NetPositionRecord,
   RawPayableEdge,
 } from "../domain/types";
+import {
+  BSC_TESTNET_CUSDC_MOCK,
+  BSC_TESTNET_WRAPPERS_REGISTRY,
+  CLEARMESH_PREVIEW_ADDRESS,
+} from "../adapters/clearinghouseAbi";
 
 export interface ClearingWorkspaceState {
   readonly cycleId: number;
   readonly cycleStatus: CycleStatus;
+  readonly settlementDeadlineSec: number | null;
   readonly desks: readonly DeskEntity[];
   readonly activeDeskId: string;
   readonly operatorUntilSec: number;
@@ -104,4 +112,33 @@ export function deterministicHandle(seed: string, tag: string): `0x${string}` {
   const p3 = (h1 ^ h2).toString(16).padStart(8, "0");
   const p4 = ((h1 + h2) >>> 0).toString(16).padStart(8, "0");
   return `0x${p1}${p2}${p3}${p4}${p1}${p2}${p3}${p4}`;
+}
+
+export function buildAuditCertificateFromState(state: ClearingWorkspaceState): AuditCertificate {
+  return {
+    protocol: "ClearMesh",
+    network: "BSC Testnet (Chain ID 97)",
+    cycleId: state.cycleId,
+    cycleStatus: state.cycleStatus,
+    clearinghouseAddress: CLEARMESH_PREVIEW_ADDRESS,
+    confidentialTokenAddress: BSC_TESTNET_CUSDC_MOCK,
+    registryAddress: BSC_TESTNET_WRAPPERS_REGISTRY,
+    participantCount: state.desks.length,
+    encryptedEdgeCount: state.commitments.length,
+    grossVolumeUsdt: formatMicroUsdt(state.grossVolume6),
+    netLiquidityUsdt: formatMicroUsdt(state.netLiquidity6),
+    conservationResidualUsdt: formatMicroUsdt(state.conservationResidual6),
+    capitalEfficiencyMultiplier: state.capitalEfficiencyRatio.toFixed(2),
+    totalPerTxHcu: state.hcuBudget.perPayableHcu,
+    aclViolations: state.aclAudit.violationCount,
+    publicLeakCount: state.aclAudit.publicLeakCount,
+    generatedAtIso: new Date().toISOString(),
+    entities: state.netPositions.map((p) => ({
+      label: p.label,
+      address: p.address,
+      role: p.netAmount6 === 0n ? "FLAT" : p.isCreditor ? "CREDITOR" : "DEBTOR",
+      netAmountUsdt: formatMicroUsdt(p.netAmount6),
+      settled: p.settled,
+    })),
+  };
 }

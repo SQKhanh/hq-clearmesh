@@ -63,4 +63,27 @@ describe("ClearingSessionController Lifecycle & Guards", () => {
     expect(res.allZeroConfirmed).toBe(true);
     expect(vault.hasActiveSessionMaterial()).toBe(false);
   });
+
+  it("HB-11: cancels expired CLOSED cycle and refunds honest debtor escrow", () => {
+    const ctrl = new ClearingSessionController();
+    const initialBal = ctrl.getState().desks.find((d) => d.id === "alpha")!.wrappedBalance6;
+    const closed = ctrl.closeCycle();
+    expect(closed.settlementDeadlineSec).not.toBeNull();
+
+    // Honest net debtor settles before expiry
+    const settledOne = ctrl.settleOrClaimForActiveDesk();
+    const balAfterDeposit = settledOne.desks.find((d) => d.id === "alpha")!.wrappedBalance6;
+    expect(balAfterDeposit).toBeLessThan(initialBal);
+
+    // Cancel before settlementDeadline reverts
+    expect(() => ctrl.cancelExpiredCycle(closed.settlementDeadlineSec! - 1)).toThrow(
+      /SettlementDeadlineNotReached/,
+    );
+
+    // Cancel after settlementDeadline restores exact escrow deposit and blocks further settlement
+    const cancelled = ctrl.cancelExpiredCycle(closed.settlementDeadlineSec! + 5);
+    expect(cancelled.cycleStatus).toBe("CANCELLED");
+    expect(cancelled.desks.find((d) => d.id === "alpha")!.wrappedBalance6).toBe(initialBal);
+    expect(() => ctrl.settleOrClaimForActiveDesk()).toThrow(/WrongCycleState/);
+  });
 });

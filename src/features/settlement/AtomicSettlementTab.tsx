@@ -57,7 +57,7 @@ export default function AtomicSettlementTab({
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                disabled={workspace.cycleStatus === "OPEN" || activePos.settled}
+                disabled={workspace.cycleStatus !== "CLOSED" || activePos.settled}
                 onClick={onSettleActiveDesk}
                 className="cm-btn-ghost px-3 text-xs font-medium"
               >
@@ -200,6 +200,16 @@ export default function AtomicSettlementTab({
               <span className="cm-muted">Capital Multiplier</span>
               <span className="cm-accent font-semibold">
                 {workspace.capitalEfficiencyRatio.toFixed(2)}x
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="cm-muted">Settlement Escrow Guard</span>
+              <span className="font-semibold">
+                {workspace.cycleStatus === "CANCELLED"
+                  ? "CANCELLED · Refunded"
+                  : workspace.settlementDeadlineSec
+                    ? "1h Deadline Active"
+                    : "Locked at Close (1h)"}
               </span>
             </div>
           </div>

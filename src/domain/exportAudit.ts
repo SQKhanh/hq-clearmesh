@@ -16,8 +16,23 @@ const FORBIDDEN_PROTO_KEYS = new Set([
   "prototype",
 ]);
 
+function isUnicodeOrControlPad(code: number): boolean {
+  return (
+    code === 0x0b ||
+    code === 0x0c ||
+    code === 0x00a0 ||
+    code === 0xfeff ||
+    (code >= 0x2000 && code <= 0x200b) ||
+    code === 0x2028 ||
+    code === 0x2029 ||
+    code === 0x202f ||
+    code === 0x205f ||
+    code === 0x3000
+  );
+}
+
 function isIgnorableLeadingPad(ch: string, code: number): boolean {
-  return ch === " " || code === 0x0b || code === 0x0c || code === 0x00a0 || code === 0xfeff;
+  return ch === " " || isUnicodeOrControlPad(code);
 }
 
 function hasLeadingFormulaTrigger(raw: string): boolean {
@@ -40,15 +55,7 @@ function stripControlChars(raw: string): string {
   for (let i = 0; i < raw.length; i++) {
     const ch = raw[i]!;
     const code = ch.charCodeAt(0);
-    if (
-      code === 0x0b ||
-      code === 0x0c ||
-      code === 0x00a0 ||
-      code === 0xfeff ||
-      ch === "\t" ||
-      ch === "\r" ||
-      ch === "\n"
-    ) {
+    if (isUnicodeOrControlPad(code) || ch === "\t" || ch === "\r" || ch === "\n") {
       out += " ";
     } else {
       out += ch;

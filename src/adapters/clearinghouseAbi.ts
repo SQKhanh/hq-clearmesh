@@ -205,4 +205,49 @@ export const CLEARINGHOUSE_ABI = [
     ],
     outputs: [],
   },
+  {
+    type: "function",
+    name: "cancelExpiredCycle",
+    stateMutability: "nonpayable",
+    inputs: [
+      {
+        name: "cycleId",
+        type: "uint256",
+      },
+    ],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "refundCancelledDeposit",
+    stateMutability: "nonpayable",
+    inputs: [
+      {
+        name: "cycleId",
+        type: "uint256",
+      },
+    ],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "isBoolHandleAllowed",
+    stateMutability: "view",
+    inputs: [
+      {
+        name: "handle",
+        type: "bytes32",
+      },
+      {
+        name: "account",
+        type: "address",
+      },
+    ],
+    outputs: [
+      {
+        name: "",
+        type: "bool",
+      },
+    ],
+  },
 ] as const;

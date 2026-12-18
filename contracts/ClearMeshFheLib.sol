@@ -64,4 +64,49 @@ library ClearMeshFheLib {
         nextTotal = updated;
         nextOverflow = FHE.or(anyOverflow, FHE.not(okTotal));
     }
+
+    function recordDepositAndRemaining(
+        euint64 prevDeposit,
+        euint64 prevPool,
+        euint64 due,
+        euint64 prevTotalDue,
+        euint64 paid,
+        address sender
+    )
+        internal
+        returns (
+            euint64 nextDeposit,
+            euint64 newPool,
+            euint64 newDue,
+            euint64 newTotalDue
+        )
+    {
+        (, nextDeposit) = FHESafeMath.tryIncrease(orZero(prevDeposit), paid);
+        (, newPool) = FHESafeMath.tryIncrease(orZero(prevPool), paid);
+        newDue = FHE.sub(due, paid);
+        (, newTotalDue) = FHESafeMath.tryDecrease(orZero(prevTotalDue), paid);
+
+        FHE.allowThis(nextDeposit);
+        FHE.allow(nextDeposit, sender);
+        FHE.allowThis(newPool);
+        FHE.allowThis(newDue);
+        FHE.allow(newDue, sender);
+        FHE.allowThis(newTotalDue);
+    }
+
+    function computeEscrowRefund(
+        euint64 prevDeposit,
+        euint64 prevPool,
+        address sender
+    ) internal returns (euint64 zeroDeposit, euint64 nextPool, euint64 payout) {
+        euint64 refund = orZero(prevDeposit);
+        zeroDeposit = FHE.asEuint64(0);
+        (ebool poolOk, euint64 decreasedPool) = FHESafeMath.tryDecrease(orZero(prevPool), refund);
+        nextPool = decreasedPool;
+        payout = FHE.select(poolOk, refund, zeroDeposit);
+
+        FHE.allowThis(zeroDeposit);
+        FHE.allow(zeroDeposit, sender);
+        FHE.allowThis(nextPool);
+    }
 }

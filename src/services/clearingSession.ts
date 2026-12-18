@@ -11,10 +11,11 @@ import { EphemeralCredentialVault } from "../adapters/storageAdapter";
 import {
   DEFAULT_DESKS,
   INITIAL_EDGES,
+  buildAuditCertificateFromState,
   type ClearingWorkspaceState,
 } from "./clearingPresets";
 import {
-  buildAuditCertificateFromState,
+  cancelExpiredCyclePositions,
   recomputeDerivedWorkspace,
   settleAllCyclePositions,
   settleSingleDeskPosition,
@@ -33,6 +34,7 @@ export class ClearingSessionController {
       {
         cycleId: 1,
         cycleStatus: "OPEN",
+        settlementDeadlineSec: null,
         desks: DEFAULT_DESKS,
         activeDeskId: "alpha",
         operatorUntilSec: nowSec + 900,
@@ -195,6 +197,7 @@ export class ClearingSessionController {
       {
         ...this.state,
         cycleStatus: "CLOSED",
+        settlementDeadlineSec: Math.floor(Date.now() / 1000) + 3600,
         lastActionMessage: "Cycle closed: homomorphic FHE.ge + FHE.select netting computed.",
       },
       this.settled,
@@ -238,6 +241,11 @@ export class ClearingSessionController {
     return this.state;
   }
 
+  cancelExpiredCycle(nowSec: number = Math.floor(Date.now() / 1000)): ClearingWorkspaceState {
+    this.state = cancelExpiredCyclePositions(this.state, this.settled, nowSec);
+    return this.state;
+  }
+
   zeroizeRam(): ClearingWorkspaceState {
     const res = this.vault.zeroize();
     this.state = {
@@ -259,6 +267,7 @@ export class ClearingSessionController {
         ...this.state,
         cycleId: nextCycleId,
         cycleStatus: "OPEN",
+        settlementDeadlineSec: null,
         rawEdges: INITIAL_EDGES,
         decryptedPositionDeskIds: new Set<string>(),
         lastActionMessage: `Started fresh Clearing Cycle #${nextCycleId}.`,

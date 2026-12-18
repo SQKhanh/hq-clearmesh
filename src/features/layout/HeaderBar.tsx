@@ -76,7 +76,11 @@ export function HeaderBar({
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-2xl font-semibold tracking-tight">ClearMesh</h1>
-                <span className="cm-pill-accent rounded border px-2 py-0.5 text-xs font-medium tabular-num">
+                <span
+                  className={`${
+                    workspace.cycleStatus === "CANCELLED" ? "cm-pill-err" : "cm-pill-accent"
+                  } rounded border px-2 py-0.5 text-xs font-medium tabular-num`}
+                >
                   Cycle #{workspace.cycleId} {workspace.cycleStatus}
                 </span>
                 <span className={`${chainPillClass} rounded border px-2 py-0.5 text-xs font-medium tabular-num`}>

@@ -12,13 +12,16 @@ interface IClearMeshClearinghouse {
     enum CycleState {
         OPEN,
         CLOSED,
-        SETTLED
+        SETTLED,
+        CANCELLED
     }
 
     struct Cycle {
         address coordinator;
         IERC7984 cToken;
         uint48 submissionDeadline;
+        uint64 settlementDeadline;
+        uint64 settlementWindow;
         CycleState state;
         ebool solventAuditHandle;
         ebool deficitOverflow;
@@ -59,6 +62,8 @@ interface IClearMeshClearinghouse {
     event NetSurplusClaimed(uint256 indexed cycleId, address indexed participant);
     event CycleSolventAuditRequested(uint256 indexed cycleId, bytes32 auditHandle);
     event CycleSettled(uint256 indexed cycleId);
+    event CycleCancelled(uint256 indexed cycleId, uint64 settlementDeadline);
+    event CancelledDepositRefunded(uint256 indexed cycleId, address indexed participant);
 
     error CycleNotFound(uint256 cycleId);
     error InvalidParticipantCount(uint256 count);
@@ -66,8 +71,11 @@ interface IClearMeshClearinghouse {
     error DuplicateParticipant(address participant);
     error InvalidTokenAddress(address cToken);
     error InvalidDeadline(uint48 deadline);
+    error InvalidSettlementWindow(uint64 settlementWindow);
     error WrongCycleState(CycleState current, CycleState expected);
     error SubmissionDeadlinePassed(uint48 deadline, uint256 currentTime);
+    error SettlementDeadlinePassed(uint64 deadline, uint256 currentTime);
+    error SettlementDeadlineNotReached(uint64 deadline, uint256 currentTime);
     error UnauthorizedClose(address caller);
     error NotParticipant(address account);
     error SelfObligationNotAllowed(address account);
@@ -79,6 +87,13 @@ interface IClearMeshClearinghouse {
         address[] calldata participants,
         address cToken,
         uint48 submissionDeadline
+    ) external returns (uint256 cycleId);
+
+    function createCycleWithWindow(
+        address[] calldata participants,
+        address cToken,
+        uint48 submissionDeadline,
+        uint64 settlementWindow
     ) external returns (uint256 cycleId);
 
     function submitEncryptedPayable(
@@ -99,4 +114,12 @@ interface IClearMeshClearinghouse {
     function settleNetDeficit(uint256 cycleId) external;
 
     function claimNetSurplus(uint256 cycleId) external;
+
+    function cancelExpiredCycle(uint256 cycleId) external;
+
+    function refundCancelledDeposit(uint256 cycleId) external;
+
+    function isBoolHandleAllowed(ebool handle, address account) external view returns (bool);
+
+    function isBoolHandlePubliclyDecryptable(ebool handle) external view returns (bool);
 }

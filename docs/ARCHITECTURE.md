@@ -28,31 +28,25 @@ ClearMesh enforces a strict 4-tier acyclic dependency graph via `dependency-crui
 
 ## 2. Smart Contract Architecture (`contracts/`)
 
-### `ClearMeshClearinghouse.sol` (`<= 300 LOC`)
-- **Inheritance:** `ZamaBscConfig` (from `@fhevm/solidity/config/ZamaConfig.sol`), `ReentrancyGuard` (`@openzeppelin/contracts/utils/ReentrancyGuard.sol`).
-- **State Machine:** `enum CycleState { OPEN, CLOSED, SETTLED }`
-  1. `createCycle(address[] calldata participants, address cToken, uint48 submissionDeadline)`: Registers up to `MAX_PARTICIPANTS = 16` unique non-zero addresses, records `cToken` (`IERC7984`), assigns `cycleId`, emits `CycleCreated`.
-  2. `submitEncryptedPayable(uint256 cycleId, address creditor, externalEuint64 encryptedAmount, bytes calldata inputProof)`:
-     - Validates `OPEN` state, deadline `block.timestamp <= submissionDeadline`, both `msg.sender` and `creditor` are registered participants, and `msg.sender != creditor`.
-     - Calls `FHE.fromExternal(encryptedAmount, inputProof)`.
-     - Atomically adds `amount` to `_outflow[cycleId][msg.sender]` and `_inflow[cycleId][creditor]` via `FHESafeMath.tryIncrease`. If **either** accumulator would overflow `uint64`, `FHE.and(okOut, okIn)` keeps **both** unchanged, guaranteeing zero-sum invariance under adversarial overflow inputs.
-     - Immediately refreshes `FHE.allowThis(...)` on updated handles, and `FHE.allow(finalOut, msg.sender)` on sender outflow and `FHE.allow(edgeHandle, msg.sender)` on the submitted commitment handle. Neither counterparty nor third parties receive ACL rights on individual edges or cumulative inflows mid-cycle.
+### `ClearMeshClearinghouse.sol`, `ClearMeshStorage.sol` & `ClearMeshFheLib.sol` (`<= 300 LOC` each)
+- **Inheritance:** `ClearMeshStorage` (`Impl.isAllowed` / `Impl.isPubliclyDecryptable` type-agnostic ACL inspection + typed `isBoolHandleAllowed`), `ZamaBscConfig` (`@fhevm/solidity/config/ZamaConfig.sol`), `ReentrancyGuard`.
+- **State Machine:** `enum CycleState { OPEN, CLOSED, SETTLED, CANCELLED }`
+  1. `createCycle(...)` / `createCycleWithWindow(..., settlementWindow)`: Registers up to `MAX_PARTICIPANTS = 16` unique non-zero addresses, records `cToken` (`IERC7984`), assigns `settlementWindow` (default `1 hours`), and emits `CycleCreated`.
+  2. `submitEncryptedPayable(...)` / `submitApprovedPayable(...)`:
+     - Validates `OPEN` state, deadline `block.timestamp <= submissionDeadline`, registered non-equal participants.
+     - Calls `FHE.fromExternal` (or `FHE.isSenderAllowed`), atomically accumulates `_outflow` & `_inflow` via `ClearMeshFheLib.safeAccumulatePair` (`FHESafeMath.tryIncrease` + `FHE.and`), grants `FHE.allowThis` / `FHE.allow` strictly to owner/counterparty on `EdgeCommitment.accepted` (`bothOk`), zero public leakage.
   3. `closeCycle(uint256 cycleId)`:
-     - Allowed when `state == OPEN` and (`msg.sender == coordinator || block.timestamp > submissionDeadline`).
-     - Transitions `state = CLOSED`.
-     - For each participant `p`: computes `isCreditor = FHE.ge(inflow, outflow)` and `netAmount = FHE.select(isCreditor, FHE.sub(inflow, outflow), FHE.sub(outflow, inflow))`.
-     - Grants `FHE.allowThis(...)` and `FHE.allow(..., p)` ONLY to participant `p` for `netAmount`, `isCreditor`, `remainingDeficit`, and `remainingSurplus`.
-     - Accumulates `totalRemainingDeficit` (encrypted sum of all deficits).
+     - Sets `settlementDeadline = block.timestamp + settlementWindow` and `state = CLOSED`.
+     - Computes branchless `isCreditor = FHE.ge(inflow, outflow)` and `netAmount` per participant with strict owner-only ACL, accumulating `totalRemainingDeficit` and `deficitOverflow` (`ClearMeshFheLib.accumulateTotalDeficit`).
   4. `settleNetDeficit(uint256 cycleId)`:
-     - Requires `state == CLOSED` and active `cToken.isOperator(msg.sender, address(this))`.
-     - Grants `FHE.allowTransient(remainingDeficit, address(cToken))` and executes `cToken.confidentialTransferFrom(msg.sender, address(this), remainingDeficit)`.
-     - Adds `transferred` to `poolBalance[cycleId]` and subtracts `transferred` from `remainingDeficit[cycleId][msg.sender]` and `totalRemainingDeficit[cycleId]`, updating ACLs. Calling twice when already paid transfers `0` cUSDT (idempotent).
-  5. `claimNetSurplus(uint256 cycleId)`:
-     - Requires `state == CLOSED` (or `SETTLED` once pool funded).
-     - Uses `FHESafeMath.tryDecrease(poolBalance[cycleId], remainingSurplus[cycleId][msg.sender])` to compute `actualPayout = FHE.select(solvent, remainingSurplus, FHE.asEuint64(0))`.
-     - Reduces `remainingSurplus[cycleId][msg.sender]` by `actualPayout` and transfers `actualPayout` via `cToken.confidentialTransfer(msg.sender, actualPayout)`. Prevents over-claiming and unbacked withdrawals.
-  6. `requestCycleSolventAudit(uint256 cycleId)` & `finalizeCycle(uint256 cycleId, bool isSolvent, bytes calldata decryptionProof)`:
-     - Marks ONLY the 1-bit aggregate `ebool allZero = FHE.eq(totalRemainingDeficit[cycleId], 0)` publicly decryptable (never any user balance or payable!), verifies `FHE.checkSignatures(...)`, requires `isSolvent == true`, and transitions `state = SETTLED`.
+     - Requires `state == CLOSED`, `block.timestamp <= settlementDeadline`, and active `cToken.isOperator`.
+     - Tracks `_depositedByParticipant[cycleId][msg.sender]` via `FHESafeMath.tryIncrease` alongside `_poolBalance`, `remainingDeficit`, and `_totalRemainingDeficit`.
+  5. `requestCycleSolventAudit(uint256 cycleId)` & `finalizeCycle(...)`:
+     - Publicly audits ONLY `FHE.and(zeroRemaining, FHE.not(deficitOverflow))`, verifies `FHE.checkSignatures(...)`, requires `isSolvent == true`, and transitions `CLOSED -> SETTLED`.
+  6. `claimNetSurplus(uint256 cycleId)`:
+     - Strictly requires `state == SETTLED` (blocking premature FIFO bank-runs during `CLOSED`), transfers `remainingSurplus` via `FHESafeMath.tryDecrease`.
+  7. `cancelExpiredCycle(uint256 cycleId)` & `refundCancelledDeposit(uint256 cycleId)`:
+     - Permissionless cancellation once `state == CLOSED && block.timestamp >= settlementDeadline`, transitioning `CLOSED -> CANCELLED` (mutually exclusive with `SETTLED`). Honest debtors recover exact `_depositedByParticipant` escrow via idempotent `computeEscrowRefund` (double refund transfers `0`).
 
 ### `ConfidentialUsdtMock.sol` & `UsdtMockToken.sol`
 - `UsdtMockToken`: Standard 18-decimal BEP-20 test token (`Mock Tether USD`, `USDT`) for local Hardhat E2E testing of wrapping/unwrapping.

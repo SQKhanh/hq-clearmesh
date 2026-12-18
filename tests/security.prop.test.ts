@@ -13,10 +13,26 @@ import { evaluateChainSnapshot } from "../src/adapters/bscTestnetRpc";
 import type { AuditCertificate } from "../src/domain/types";
 
 describe("ClearMesh Security & Export Property Tests (IMP-8..11, HB-2, HB-6, HB-9, HB-10)", () => {
-  it("IMP-8 & HB-2 & HB-10: CSV formula injection (incl. formfeed/NBSP/tab/BOM) neutralized", async () => {
+  it("IMP-8 & HB-2 & HB-10: CSV formula injection (incl. Unicode spaces/BOM/formfeed) neutralized", async () => {
     await fc.assert(
       fc.property(
-        fc.constantFrom("", " ", "  ", "\u000b", "\u000c", "\u00a0", "\ufeff"),
+        fc.constantFrom(
+          "",
+          " ",
+          "  ",
+          "\u000b",
+          "\u000c",
+          "\u00a0",
+          "\ufeff",
+          "\u2000",
+          "\u2003",
+          "\u200b",
+          "\u2028",
+          "\u2029",
+          "\u202f",
+          "\u205f",
+          "\u3000",
+        ),
         fc.constantFrom("=", "+", "-", "@", "\t", "\r", "\u000b", "\u000c"),
         fc.string({ minLength: 1, maxLength: 40 }),
         (prefix, trigger, body) => {

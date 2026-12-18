@@ -11,7 +11,8 @@ export type ThemeMode =
 export type CycleStatus =
   | "OPEN"
   | "CLOSED"
-  | "SETTLED";
+  | "SETTLED"
+  | "CANCELLED";
 
 export interface DeskEntity {
   readonly id: string;

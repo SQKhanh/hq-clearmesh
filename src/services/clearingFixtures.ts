@@ -7,15 +7,9 @@ import { formatMicroUsdt, validateOperatorExpiry } from "../domain/bigintMath";
 import { solveMultilateralNettingFast } from "../domain/nettingSolver";
 import type {
   AclHandleEntry,
-  AuditCertificate,
   EncryptedPayableCommitment,
   NetPositionRecord,
 } from "../domain/types";
-import {
-  BSC_TESTNET_CUSDC_MOCK,
-  BSC_TESTNET_WRAPPERS_REGISTRY,
-  CLEARMESH_PREVIEW_ADDRESS,
-} from "../adapters/clearinghouseAbi";
 import { deterministicHandle, type ClearingWorkspaceState } from "./clearingPresets";
 
 export type BaseWorkspaceInput = Omit<
@@ -35,15 +29,9 @@ export function recomputeDerivedWorkspace(
   base: BaseWorkspaceInput,
   settledMap: ReadonlyMap<string, boolean>,
 ): ClearingWorkspaceState {
-  const deskByAddr = new Map<
-    string,
-    {
-      readonly d: ClearingWorkspaceState["desks"][number];
-      readonly idx: number;
-    }
-  >(
+  const deskByAddr = new Map(
     base.desks.map((d, idx) => [
-      d.address,
+      d.address as string,
       {
         d,
         idx,
@@ -146,8 +134,8 @@ export function settleSingleDeskPosition(
   state: ClearingWorkspaceState,
   settledMap: Map<string, boolean>,
 ): ClearingWorkspaceState {
-  if (state.cycleStatus === "OPEN") {
-    throw new Error("WrongCycleState: Cannot settle before cycle close");
+  if (state.cycleStatus !== "CLOSED") {
+    throw new Error(`WrongCycleState: Expected CLOSED cycle, got ${state.cycleStatus}`);
   }
   const desk = state.desks.find((d) => d.id === state.activeDeskId);
   const pos = state.netPositions.find((p) => p.address === desk?.address);
@@ -251,31 +239,33 @@ export function settleAllCyclePositions(
   );
 }
 
-export function buildAuditCertificateFromState(state: ClearingWorkspaceState): AuditCertificate {
-  return {
-    protocol: "ClearMesh",
-    network: "BSC Testnet (Chain ID 97)",
-    cycleId: state.cycleId,
-    cycleStatus: state.cycleStatus,
-    clearinghouseAddress: CLEARMESH_PREVIEW_ADDRESS,
-    confidentialTokenAddress: BSC_TESTNET_CUSDC_MOCK,
-    registryAddress: BSC_TESTNET_WRAPPERS_REGISTRY,
-    participantCount: state.desks.length,
-    encryptedEdgeCount: state.commitments.length,
-    grossVolumeUsdt: formatMicroUsdt(state.grossVolume6),
-    netLiquidityUsdt: formatMicroUsdt(state.netLiquidity6),
-    conservationResidualUsdt: formatMicroUsdt(state.conservationResidual6),
-    capitalEfficiencyMultiplier: state.capitalEfficiencyRatio.toFixed(2),
-    totalPerTxHcu: state.hcuBudget.perPayableHcu,
-    aclViolations: state.aclAudit.violationCount,
-    publicLeakCount: state.aclAudit.publicLeakCount,
-    generatedAtIso: new Date().toISOString(),
-    entities: state.netPositions.map((p) => ({
-      label: p.label,
-      address: p.address,
-      role: p.netAmount6 === 0n ? "FLAT" : p.isCreditor ? "CREDITOR" : "DEBTOR",
-      netAmountUsdt: formatMicroUsdt(p.netAmount6),
-      settled: p.settled,
-    })),
-  };
+export function cancelExpiredCyclePositions(
+  state: ClearingWorkspaceState,
+  settledMap: Map<string, boolean>,
+  nowSec: number,
+): ClearingWorkspaceState {
+  if (state.cycleStatus !== "CLOSED") {
+    throw new Error("WrongCycleState: Only CLOSED cycles can be cancelled on expiry");
+  }
+  if (state.settlementDeadlineSec === null || nowSec < state.settlementDeadlineSec) {
+    throw new Error("SettlementDeadlineNotReached: Settlement window still active");
+  }
+  const refundedDesks = state.desks.map((d) => {
+    const pos = state.netPositions.find((p) => p.address === d.address);
+    const refund = pos && !pos.isCreditor && pos.settled ? pos.netAmount6 : 0n;
+    return {
+      ...d,
+      wrappedBalance6: d.wrappedBalance6 + refund,
+    };
+  });
+  settledMap.clear();
+  return recomputeDerivedWorkspace(
+    {
+      ...state,
+      desks: refundedDesks,
+      cycleStatus: "CANCELLED",
+      lastActionMessage: "Expired cycle cancelled; escrowed debtor deposits refunded.",
+    },
+    settledMap,
+  );
 }

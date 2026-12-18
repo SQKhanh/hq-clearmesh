@@ -7,50 +7,28 @@ import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984
 import {FHESafeMath} from "@openzeppelin/confidential-contracts/utils/FHESafeMath.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {ClearMeshFheLib} from "./ClearMeshFheLib.sol";
-import {IClearMeshClearinghouse} from "./IClearMeshClearinghouse.sol";
+import {ClearMeshStorage} from "./ClearMeshStorage.sol";
 
 /**
  * @title ClearMeshClearinghouse
  * @notice Confidential multilateral netting & atomic ERC-7984 cUSDT clearinghouse on BSC.
  */
-contract ClearMeshClearinghouse is IClearMeshClearinghouse, ZamaBscConfig, ReentrancyGuard {
-    uint256 public constant MAX_PARTICIPANTS = 16;
-
-    uint256 public nextCycleId;
-    mapping(uint256 => Cycle) private _cycles;
-    mapping(uint256 => EdgeCommitment[]) private _edges;
-    mapping(uint256 => mapping(address => bool)) public isParticipant;
-    mapping(uint256 => mapping(address => euint64)) private _inflow;
-    mapping(uint256 => mapping(address => euint64)) private _outflow;
-    mapping(uint256 => mapping(address => NetPosition)) private _positions;
-    mapping(uint256 => euint64) private _poolBalance;
-    mapping(uint256 => euint64) private _totalRemainingDeficit;
-
+contract ClearMeshClearinghouse is ClearMeshStorage, ZamaBscConfig, ReentrancyGuard {
     function createCycle(
         address[] calldata participants,
         address cToken,
         uint48 submissionDeadline
     ) external returns (uint256 cycleId) {
-        if (cToken == address(0)) revert InvalidTokenAddress(cToken);
-        if (submissionDeadline <= block.timestamp) revert InvalidDeadline(submissionDeadline);
-        uint256 len = participants.length;
-        if (len < 2 || len > MAX_PARTICIPANTS) revert InvalidParticipantCount(len);
+        return _createCycle(participants, cToken, submissionDeadline, DEFAULT_SETTLEMENT_WINDOW);
+    }
 
-        cycleId = nextCycleId++;
-        Cycle storage c = _cycles[cycleId];
-        c.coordinator = msg.sender;
-        c.cToken = IERC7984(cToken);
-        c.submissionDeadline = submissionDeadline;
-        c.state = CycleState.OPEN;
-
-        for (uint256 i = 0; i < len; ++i) {
-            address p = participants[i];
-            if (p == address(0)) revert InvalidParticipantAddress(p);
-            if (isParticipant[cycleId][p]) revert DuplicateParticipant(p);
-            isParticipant[cycleId][p] = true;
-            c.participants.push(p);
-        }
-        emit CycleCreated(cycleId, msg.sender, cToken, len, submissionDeadline);
+    function createCycleWithWindow(
+        address[] calldata participants,
+        address cToken,
+        uint48 submissionDeadline,
+        uint64 settlementWindow
+    ) external returns (uint256 cycleId) {
+        return _createCycle(participants, cToken, submissionDeadline, settlementWindow);
     }
 
     function submitEncryptedPayable(
@@ -80,6 +58,8 @@ contract ClearMeshClearinghouse is IClearMeshClearinghouse, ZamaBscConfig, Reent
         }
 
         c.state = CycleState.CLOSED;
+        c.settlementDeadline = uint64(block.timestamp) + c.settlementWindow;
+
         euint64 totalDeficit = FHE.asEuint64(0);
         ebool anyDeficitOverflow = FHE.asEbool(false);
         uint256 len = c.participants.length;
@@ -120,6 +100,9 @@ contract ClearMeshClearinghouse is IClearMeshClearinghouse, ZamaBscConfig, Reent
     function settleNetDeficit(uint256 cycleId) external nonReentrant {
         Cycle storage c = _requireCycle(cycleId);
         if (c.state != CycleState.CLOSED) revert WrongCycleState(c.state, CycleState.CLOSED);
+        if (block.timestamp > c.settlementDeadline) {
+            revert SettlementDeadlinePassed(c.settlementDeadline, block.timestamp);
+        }
         if (!isParticipant[cycleId][msg.sender]) revert NotParticipant(msg.sender);
         if (!c.cToken.isOperator(msg.sender, address(this))) {
             revert OperatorExpiredOrNotApproved(msg.sender, address(this));
@@ -130,17 +113,24 @@ contract ClearMeshClearinghouse is IClearMeshClearinghouse, ZamaBscConfig, Reent
         FHE.allowTransient(due, address(c.cToken));
 
         euint64 paid = c.cToken.confidentialTransferFrom(msg.sender, address(this), due);
-        euint64 newPool = FHE.add(ClearMeshFheLib.orZero(_poolBalance[cycleId]), paid);
-        euint64 newDue = FHE.sub(due, paid);
-        euint64 newTotalDue = FHE.sub(ClearMeshFheLib.orZero(_totalRemainingDeficit[cycleId]), paid);
+        (
+            euint64 nextDeposit,
+            euint64 newPool,
+            euint64 newDue,
+            euint64 newTotalDue
+        ) = ClearMeshFheLib.recordDepositAndRemaining(
+            _depositedByParticipant[cycleId][msg.sender],
+            _poolBalance[cycleId],
+            due,
+            _totalRemainingDeficit[cycleId],
+            paid,
+            msg.sender
+        );
 
+        _depositedByParticipant[cycleId][msg.sender] = nextDeposit;
         _poolBalance[cycleId] = newPool;
         pos.remainingDeficit = newDue;
         _totalRemainingDeficit[cycleId] = newTotalDue;
-        FHE.allowThis(newPool);
-        FHE.allowThis(newDue);
-        FHE.allow(newDue, msg.sender);
-        FHE.allowThis(newTotalDue);
         emit NetDeficitSettled(cycleId, msg.sender);
     }
 
@@ -194,57 +184,62 @@ contract ClearMeshClearinghouse is IClearMeshClearinghouse, ZamaBscConfig, Reent
         emit CycleSettled(cycleId);
     }
 
-    function getCycleMeta(uint256 cycleId)
-        external
-        view
-        returns (address, address, uint48, CycleState, uint256, uint256)
-    {
+    function cancelExpiredCycle(uint256 cycleId) external {
         Cycle storage c = _requireCycle(cycleId);
-        return (
-            c.coordinator, address(c.cToken), c.submissionDeadline,
-            c.state, c.participants.length, _edges[cycleId].length
+        if (c.state != CycleState.CLOSED) revert WrongCycleState(c.state, CycleState.CLOSED);
+        if (block.timestamp < c.settlementDeadline) {
+            revert SettlementDeadlineNotReached(c.settlementDeadline, block.timestamp);
+        }
+        c.state = CycleState.CANCELLED;
+        emit CycleCancelled(cycleId, c.settlementDeadline);
+    }
+
+    function refundCancelledDeposit(uint256 cycleId) external nonReentrant {
+        Cycle storage c = _requireCycle(cycleId);
+        if (c.state != CycleState.CANCELLED) revert WrongCycleState(c.state, CycleState.CANCELLED);
+        if (!isParticipant[cycleId][msg.sender]) revert NotParticipant(msg.sender);
+
+        (euint64 zeroDeposit, euint64 nextPool, euint64 payout) = ClearMeshFheLib.computeEscrowRefund(
+            _depositedByParticipant[cycleId][msg.sender],
+            _poolBalance[cycleId],
+            msg.sender
         );
+        _depositedByParticipant[cycleId][msg.sender] = zeroDeposit;
+        _poolBalance[cycleId] = nextPool;
+
+        FHE.allowTransient(payout, address(c.cToken));
+        c.cToken.confidentialTransfer(msg.sender, payout);
+        emit CancelledDepositRefunded(cycleId, msg.sender);
     }
 
-    function getCycleParticipants(uint256 cycleId) external view returns (address[] memory) {
-        return _requireCycle(cycleId).participants;
-    }
+    function _createCycle(
+        address[] calldata participants,
+        address cToken,
+        uint48 submissionDeadline,
+        uint64 settlementWindow
+    ) private returns (uint256 cycleId) {
+        if (cToken == address(0)) revert InvalidTokenAddress(cToken);
+        if (submissionDeadline <= block.timestamp) revert InvalidDeadline(submissionDeadline);
+        if (settlementWindow == 0) revert InvalidSettlementWindow(settlementWindow);
+        uint256 len = participants.length;
+        if (len < 2 || len > MAX_PARTICIPANTS) revert InvalidParticipantCount(len);
 
-    function getEdgeCommitments(uint256 cycleId) external view returns (EdgeCommitment[] memory) {
-        _requireCycle(cycleId);
-        return _edges[cycleId];
-    }
+        cycleId = nextCycleId++;
+        Cycle storage c = _cycles[cycleId];
+        c.coordinator = msg.sender;
+        c.cToken = IERC7984(cToken);
+        c.submissionDeadline = submissionDeadline;
+        c.settlementWindow = settlementWindow;
+        c.state = CycleState.OPEN;
 
-    function getMyHandles(uint256 cycleId, address participant)
-        external
-        view
-        returns (
-            euint64 outflowHandle,
-            euint64 inflowHandle,
-            euint64 netAmountHandle,
-            ebool isCreditorHandle,
-            euint64 remainingDeficitHandle,
-            euint64 remainingSurplusHandle
-        )
-    {
-        _requireCycle(cycleId);
-        NetPosition storage pos = _positions[cycleId][participant];
-        return (
-            _outflow[cycleId][participant],
-            _inflow[cycleId][participant],
-            pos.netAmount,
-            pos.isCreditor,
-            pos.remainingDeficit,
-            pos.remainingSurplus
-        );
-    }
-
-    function isHandleAllowed(bytes32 handle, address account) external view returns (bool) {
-        return FHE.isAllowed(euint64.wrap(handle), account);
-    }
-
-    function isHandlePubliclyDecryptable(bytes32 handle) external view returns (bool) {
-        return FHE.isPubliclyDecryptable(euint64.wrap(handle));
+        for (uint256 i = 0; i < len; ++i) {
+            address p = participants[i];
+            if (p == address(0)) revert InvalidParticipantAddress(p);
+            if (isParticipant[cycleId][p]) revert DuplicateParticipant(p);
+            isParticipant[cycleId][p] = true;
+            c.participants.push(p);
+        }
+        emit CycleCreated(cycleId, msg.sender, cToken, len, submissionDeadline);
     }
 
     function _recordPayable(uint256 cycleId, address creditor, euint64 amount) private {
@@ -275,16 +270,13 @@ contract ClearMeshClearinghouse is IClearMeshClearinghouse, ZamaBscConfig, Reent
         FHE.allow(bothOk, creditor);
 
         bytes32 edgeHandle = euint64.unwrap(amount);
-        _edges[cycleId].push(
-            EdgeCommitment(msg.sender, creditor, edgeHandle, bothOk)
-        );
+        _edges[cycleId].push(EdgeCommitment(msg.sender, creditor, edgeHandle, bothOk));
         emit EncryptedPayableSubmitted(
-            cycleId, msg.sender, creditor, edgeHandle, _edges[cycleId].length - 1
+            cycleId,
+            msg.sender,
+            creditor,
+            edgeHandle,
+            _edges[cycleId].length - 1
         );
-    }
-
-    function _requireCycle(uint256 cycleId) private view returns (Cycle storage) {
-        if (cycleId >= nextCycleId) revert CycleNotFound(cycleId);
-        return _cycles[cycleId];
     }
 }
